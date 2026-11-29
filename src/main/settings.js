@@ -10,13 +10,13 @@ const DEFAULTS = {
   headOffset: null,     // 头像相对默认位置的偏移 {x, y}
   headLock: false,      // 锁定头像位置：锁定后不能拖动头像
   petScale: 1.0,        // 整体大小（窗口 + 内容一起缩放）
-  angryLine: false,     // 「能别放屁吗」开关：选中=生气（快速敲键盘+头顶台词+声音，打字太猛也会触发）；未选中=触发时正常打字，不判断打字速度
+  angryText: '能别放屁吗🔥', // 暴走（快速敲键盘）时头顶显示的文字；留空则不显示文字，配音/动图照常
   kbDir: 'reverse',     // 键鼠方向：reverse 反向（默认，鼠标在右）| forward 正向（键盘朝向宠物自己，鼠标在左）
   sticker: true,        // 贴纸白边
   stickerWidth: 1,      // 贴纸白边粗细 0–4px（0 = 无白边纯剪影）
   keyBubbles: true,     // 按键气泡
   keySfx: true,         // 键盘音效
-  sfxOn: true,          // 合成音效总开关（键盘音 / 生气 / 喵 / 呼噜）
+  sfxOn: true,          // 合成音效总开关（键盘音 / 暴走吼声 / 喵 / 呼噜）
   sfxVolume: 0.55,      // 合成音效音量 0~1（导入配音不受它控制）
   privacy: false,       // 隐私防截屏/录屏
   hookOn: true,         // 键鼠监听总开关（托盘可关）：输入异常时可应急关闭监听
@@ -42,8 +42,13 @@ const ENUMS = {
   desk: ['transparent', 'bluewhite', 'dark', 'none'],
   kbDir: ['reverse', 'forward'],
 };
-const BOOLEANS = ['sticker', 'keyBubbles', 'keySfx', 'sfxOn', 'hookOn', 'privacy', 'alwaysOnTop', 'petVisible', 'panelVisible', 'headLock', 'angryLine', 'installChecked'];
+const BOOLEANS = ['sticker', 'keyBubbles', 'keySfx', 'sfxOn', 'hookOn', 'privacy', 'alwaysOnTop', 'petVisible', 'panelVisible', 'headLock', 'installChecked'];
 const PATHS = ['head', 'voice', 'lastImageDir', 'lastVideoDir', 'lastAudioDir'];
+const STRINGS = ['angryText']; // 自由文本：trim 后按字符数截断，允许留空
+
+function clipText(v) {
+  return Array.from(String(v).trim()).slice(0, 20).join('');
+}
 
 function isPos(v) {
   return !!v && Number.isFinite(v.x) && Number.isFinite(v.y);
@@ -76,6 +81,9 @@ function sanitize(patch = {}) {
     && Number.isFinite(patch.headOffset.x) && Number.isFinite(patch.headOffset.y)) {
     const cl = (v) => Math.round(Math.min(120, Math.max(-120, v)));
     out.headOffset = { x: cl(patch.headOffset.x), y: cl(patch.headOffset.y) };
+  }
+  for (const key of STRINGS) {
+    if (typeof patch[key] === 'string') out[key] = clipText(patch[key]);
   }
   for (const key of PATHS) {
     if (patch[key] === null) out[key] = null;

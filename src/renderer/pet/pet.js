@@ -44,7 +44,6 @@
     R: { shoulder: [268, 288], homeKeys: ['h', 'j'], rest: [254, 344], mouse: [350, 372] },
   };
   const DEMO_KEYS = 'baixiaochun'.split('');
-  const ANGRY_LINE = '「能别放屁吗!」';
   const PAT_LINES = ['喵~', '呼噜呼噜…', '舒服~', '再摸要掉毛啦'];
   const HEART = '<svg class="heart" viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 2.7 4.5 6.3 4.5c2 0 3.6 1.1 4.4 2.7.8-1.6 2.4-2.7 4.4-2.7 3.6 0 5.4 3.7 3.9 7.2C19.5 16.4 12 21 12 21z"/></svg>';
 
@@ -204,7 +203,6 @@
     }
     if (payload.privacy) applyPrivacy(payload.privacy);
     if (!prev || prev.kbDir !== s.kbDir || prev.desk !== s.desk || prev.petScale !== s.petScale) applyLayout(s);
-    if (prev && prev.angryLine && !s.angryLine) clearSpeech();
     el.body.dataset.body = s.body;
     el.body.dataset.desk = s.desk;
     el.body.dataset.head = s.headMode;
@@ -375,7 +373,6 @@
     const staleCombo = now - st.lastInputAt > 3;
     typeKey(ev);
     if (ev.mod) return; // 修饰键也算按了一下，但不计入「敲得太快」
-    if (!(cfg.settings && cfg.settings.angryLine)) return; // 未选中「能别放屁吗」：不判断打字速度，敲多快都不生气
     if (staleCombo) st.combo.length = 0;
     st.combo.push(now);
     while (st.combo.length && st.combo[0] < now - 2.2) st.combo.shift();
@@ -446,7 +443,13 @@
   function onAction(name) {
     if (!cfg.settings || inputStopped()) return;
     if (name === 'type-demo') { st.demoUntil = st.t + 2.8; st.demoIdx = 0; }
-    else if (name === 'frenzy') { st.frenzy = !st.frenzy; st.demoUntil = -9; st.acc = 0; }
+    else if (name === 'frenzy') {
+      const turningOn = !st.frenzy;
+      st.frenzy = turningOn;
+      st.demoUntil = -9;
+      st.acc = 0;
+      if (turningOn) angry(); // 开启「暴走中」：立刻播一次完整触发（配音 + 动图 + 自定义文字）
+    }
     else if (name === 'mouse-demo') st.mouseDemoUntil = st.t + 2.8;
     else if (name === 'pat') pat();
     else if (name === 'angry') angry();
@@ -501,20 +504,15 @@
     const now = st.t;
     st.lastAngerAt = now;
     const s = cfg.settings;
-    if (!s.angryLine) {
-      // 未选中「能别放屁吗」：不生气、不播音，敲脑袋只换来一段正常打字
-      st.demoUntil = now + 2.8;
-      st.demoIdx = 0;
-      springTailTip.kick(rand(2, 4));
-      return;
-    }
-    // 选中「能别放屁吗」：逐渐暴躁 → 自动疯狂击打键盘（速度越打越快）+ 头顶台词 + 声音
+    // 暴走：逐渐加速 → 自动疯狂击打键盘（速度越打越快）+ 配音/合成音 + 动图头像播放
     st.angryUntil = now + 2.6;
     st.rageUntil = now + 2.6;
     st.rageT0 = now;
     springTailTip.kick(8);
     springSquash.kick(0.08);
-    say(ANGRY_LINE, 2700, 'fire');
+    // 头顶文字来自面板的自定义输入框，留空就不显示
+    const text = typeof s.angryText === 'string' ? s.angryText.trim() : '';
+    if (text) say(text, 2700, 'fire');
     const src = voiceSource(s, cfg.meta);
     if (s.headMode === 'photo' && cfg.meta.headType === 'image') {
       // 动态头像（GIF/APNG）只在触发时播：切回动画本体，重新赋 src 让动画从头开始
@@ -750,7 +748,7 @@
       el.body.dataset.anim = 'static';
     }
 
-    // 自动打字：试试打字 / 高速暴走 / 暴躁（未勾选彩蛋时的触发反应，速度越打越快）
+    // 自动打字：「打字」演示（正常速度）/「暴走中」开关（持续高速）/ 暴走触发（速度越打越快）
     let rate = st.frenzy ? 0.055 : (t < st.demoUntil ? 0.13 : 0);
     if (t < st.rageUntil && !st.frenzy) {
       const prog = 1 - (st.rageUntil - t) / Math.max(0.001, st.rageUntil - st.rageT0);
@@ -855,7 +853,7 @@
     const happy = t < st.happyUntil ? 1 : 0;
     const fx = st.fx;
 
-    // 脑袋：悬浮呼吸 + 打字点头 + 生气抖动 + 闲时小动作，角度全部走弹簧
+    // 脑袋：悬浮呼吸 + 打字点头 + 暴走抖动 + 闲时小动作，角度全部走弹簧
     const hx = anger * 5 * Math.sin(t * 46) + fx.lookX;
     const hy = 2.6 * Math.sin(t * 2.1) + typing * 2.2 * Math.sin(t * 23) + happy * 3 * Math.sin(t * 9) + fx.stretchY;
     el.headAnim.style.left = `${(214 + cfg.offset.x).toFixed(1)}px`;
@@ -893,7 +891,8 @@
   function report() {
     window.pet.status({
       fps,
-      mode: st.frenzy ? '暴走中' : st.t < st.rageUntil ? '暴躁' : st.anger > 0.1 ? '生气' : (st.t - st.lastInputAt < 3 || st.t < st.demoUntil) ? '活跃' : '待机',
+      mode: st.frenzy || st.t < st.rageUntil || st.anger > 0.1 ? '暴走中' : (st.t - st.lastInputAt < 3 || st.t < st.demoUntil) ? '活跃' : '待机',
+      frenzy: st.frenzy, // 面板「暴走中」按钮的按下状态跟真实开关走，不跟临时状态走
     });
   }
 

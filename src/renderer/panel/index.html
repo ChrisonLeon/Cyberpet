@@ -44,12 +44,12 @@
       </section>
 
       <section class="row"><span class="lab">互动</span>
-        <button class="pill" data-act="type-demo">试试打字</button>
-        <button class="pill" id="btnFrenzy" aria-pressed="false">高速暴走</button>
+        <button class="pill" data-act="type-demo">打字</button>
+        <button class="pill hot" id="btnFrenzy" aria-pressed="false" title="开启后持续快速打字；开启瞬间播一次配音/动图/文字，再点一下停止">暴走中</button>
         <button class="pill" data-act="mouse-demo">移动鼠标</button>
         <button class="pill" data-act="pat">摸摸脑袋</button>
-        <button class="pill hot" id="btnAngryLine" aria-pressed="false" title="选中：敲脑袋或打字太猛会暴躁——快速敲键盘 + 头顶台词 + 配音/合成音；未选中：敲脑袋只正常打字，也不判断打字速度">能别放屁吗!</button>
-        <span class="note full">台词按钮亮起后，生气时显示台词；再次点击取消。声音由下方配音设置决定。</span>
+        <input class="pill text" id="angryText" type="text" maxlength="40" placeholder="暴走时头顶显示的文字，可留空" title="暴走（敲脑袋/打字太快/点「暴走中」）时头顶显示这句话；留空则不显示文字，配音和动图照常">
+        <span class="note full">敲脑袋、打字太快或点「暴走中」都会触发：快速敲键盘 + 上面这句话（留空就不显示）+ 配音/合成音 + 动图头像播放。</span>
       </section>
 
       <section class="row"><span class="lab">调节</span>
@@ -72,8 +72,8 @@
             <option value="mahjong">麻将音</option><option value="blue">青轴</option>
             <option value="woodfish">木鱼</option><option value="kitten">奶猫爪</option>
           </select></label>
-          <label class="chk" title="合成音效总开关：键盘音、生气、喵、呼噜都受它控制；导入配音不受影响"><input type="checkbox" data-key="sfxOn">音效</label>
-          <label class="slider" title="合成音效音量（键盘音、生气、喵、呼噜）">音量<input type="range" id="sfxVolume" min="0" max="1" step="0.05"><b id="sfxVolumeVal"></b></label>
+          <label class="chk" title="合成音效总开关：键盘音、暴走吼声、喵、呼噜都受它控制；导入配音不受影响"><input type="checkbox" data-key="sfxOn">音效</label>
+          <label class="slider" title="合成音效音量（键盘音、暴走吼声、喵、呼噜）">音量<input type="range" id="sfxVolume" min="0" max="1" step="0.05"><b id="sfxVolumeVal"></b></label>
         </div>
         <div class="line">
           <label class="chk"><input type="checkbox" data-key="sticker">贴纸白边</label>
@@ -86,10 +86,10 @@
       </section>
 
       <section class="row"><span class="lab">配音</span>
-        <button class="pill" id="btnPickVoice" title="导入 mp3 / m4a / wav，生气触发时播放">导入配音</button>
+        <button class="pill" id="btnPickVoice" title="导入 mp3 / m4a / wav，暴走触发时播放">导入配音</button>
         <button class="pill ghost" id="btnClearVoice" hidden>清除配音</button>
         <span class="voice">当前声音：<em id="voiceName">合成音效</em></span>
-        <span class="note full">生气触发时播放导入的配音；没有导入就用合成音效。台词开关不影响声音。</span>
+        <span class="note full">暴走触发时播放导入的配音；没有导入就用合成音效。</span>
       </section>
 
       <section class="row privacy-row"><span class="lab">隐私</span>
@@ -139,7 +139,7 @@
       </details>
     </main>
 
-    <footer>敲键盘与移动鼠标可互动；点脑袋触发生气，是否显示台词由独立按钮决定。锁定头像后可滑动摸头；拖动身子或键盘可挪位置。</footer>
+    <footer>敲键盘与移动鼠标可互动；敲脑袋或打字太快触发「暴走中」（头顶文字可在上方自定义、可留空）。锁定头像后可滑动摸头；拖动身子或键盘可挪位置。</footer>
   </div>
   <div id="qrZoom" hidden role="dialog" aria-modal="true">
     <figure><img id="qrZoomImg" alt=""><figcaption id="qrZoomCap"></figcaption></figure>

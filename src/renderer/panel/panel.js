@@ -8,7 +8,7 @@
   const els = {
     hookChip: $('#hookChip'), fpsDot: $('#fpsDot'), fpsVal: $('#fpsVal'), modeVal: $('#modeVal'),
     perm: $('#perm'), permText: $('#permText'), btnPermOpen: $('#btnPermOpen'), btnRetry: $('#btnRetry'), btnPermFix: $('#btnPermFix'),
-    headName: $('#headName'), btnFrenzy: $('#btnFrenzy'), btnAngryLine: $('#btnAngryLine'),
+    headName: $('#headName'), btnFrenzy: $('#btnFrenzy'), angryText: $('#angryText'),
     headScale: $('#headScale'), headScaleVal: $('#headScaleVal'), petScale: $('#petScale'), petScaleVal: $('#petScaleVal'),
     sfxVolume: $('#sfxVolume'), sfxVolumeVal: $('#sfxVolumeVal'), stickerWidth: $('#stickerWidth'), stickerWidthVal: $('#stickerWidthVal'),
     switchSound: $('#switchSound'), desk: $('#desk'), voiceName: $('#voiceName'), btnClearVoice: $('#btnClearVoice'),
@@ -17,7 +17,7 @@
     updVersion: $('#updVersion'), btnCheckUpdate: $('#btnCheckUpdate'), updStatus: $('#updStatus'),
     updGo: $('#updGo'), updNotes: $('#updNotes'), btnDoUpdate: $('#btnDoUpdate'), btnOpenRelease: $('#btnOpenRelease'),
   };
-  const state = { data: null, privacy: null, mode: '启动中', fps: 0, statusAt: 0 };
+  const state = { data: null, privacy: null, mode: '启动中', fps: 0, statusAt: 0, frenzy: false };
 
   function toast(text) {
     els.toast.textContent = text;
@@ -174,8 +174,8 @@
     const mode = fresh ? state.mode : '未响应';
     els.fpsVal.textContent = fresh ? `${state.fps} FPS` : '-- FPS';
     els.modeVal.textContent = mode;
-    els.fpsDot.style.background = { 暴走中: '#2f6fe0', 暴躁: '#ff8c00', 生气: '#ff5a3c', 活跃: '#22c55e', 待机: '#b5bccd' }[mode] || '#b5bccd';
-    pressed(els.btnFrenzy, mode === '暴走中');
+    els.fpsDot.style.background = { 暴走中: '#ff5a3c', 活跃: '#22c55e', 待机: '#b5bccd' }[mode] || '#b5bccd';
+    pressed(els.btnFrenzy, state.frenzy === true); // 按下状态跟真实开关走；敲脑袋触发的临时暴走不点亮按钮
   }
 
   function render() {
@@ -185,7 +185,8 @@
     const r = VOICE.resolve({ hasVoice: !!d.meta.voiceSrc });
     for (const b of $$('[data-body]')) pressed(b, b.dataset.body === s.body);
     for (const b of $$('[data-kb-dir]')) pressed(b, b.dataset.kbDir === (s.kbDir || 'reverse'));
-    pressed(els.btnAngryLine, s.angryLine === true);
+    // 暴走文字输入框：正在输入时不回写，避免广播把光标内容冲掉
+    if (els.angryText !== document.activeElement) els.angryText.value = typeof s.angryText === 'string' ? s.angryText : '';
     els.headName.textContent = s.headMode === 'cartoon' ? '当前：Q 版猫头' : `当前：${d.meta.headName || '默认头像'}（${d.meta.headType === 'video' ? '视频' : '图片'}）`;
     els.headName.title = els.headName.textContent;
     els.headScale.value = s.headScale;
@@ -205,8 +206,8 @@
     els.desk.value = s.desk;
     els.voiceName.textContent = d.meta.voiceName || '合成音效';
     els.voiceName.title = d.meta.voiceName
-      ? `生气触发时播放导入配音：${d.meta.voiceName}`
-      : '生气触发时使用合成音效；可导入自己的配音';
+      ? `暴走触发时播放导入配音：${d.meta.voiceName}`
+      : '暴走触发时使用合成音效；可导入自己的配音';
     els.btnClearVoice.hidden = !d.meta.voiceName;
     // 作者信息 + 为爱发电（底部「支持」一行， AUTHOR.show 控制是否显示）
     const about = $('#aboutText');
@@ -298,7 +299,11 @@
   for (const b of $$('[data-kb-dir]')) bind(b, 'click', () => set({ kbDir: b.dataset.kbDir }));
   for (const b of $$('[data-act]')) bind(b, 'click', () => api.action(b.dataset.act));
   bind(els.btnFrenzy, 'click', () => api.action('frenzy'));
-  bind(els.btnAngryLine, 'click', () => set({ angryLine: state.data.settings.angryLine !== true }));
+  let angryTextTimer = 0;
+  bind(els.angryText, 'input', () => {
+    clearTimeout(angryTextTimer);
+    angryTextTimer = setTimeout(() => set({ angryText: els.angryText.value }), 500); // 停止输入半秒后保存
+  });
   bind($('#btnPickHead'), 'click', () => applyResult(() => api.pickHead(), (d) => `已换成图片头像：${d.meta.headName}`));
   bind($('#btnResetHead'), 'click', () => applyResult(() => api.resetHead(), () => '已还原为默认头像（Q 版猫头）'));
   bind($('#btnResetHeadPos'), 'click', async () => { await set({ headOffset: null }); toast('头像位置已归位'); });
@@ -351,6 +356,7 @@
     if (!s) return;
     state.mode = s.mode;
     state.fps = s.fps;
+    state.frenzy = s.frenzy === true;
     state.statusAt = Date.now();
     renderStatus();
   });
