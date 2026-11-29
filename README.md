@@ -53,7 +53,7 @@ Windows / macOS 通用。
 | `Cyberpet-X.Y.Z-portable.exe` | Windows 免安装：单个文件，双击就跑，不写注册表 |
 | `BaiXiaoChunPet-X.Y.Z-win-x64.zip` | Windows，解压出文件夹直接运行里面的 exe |
 
-体积说明：基于 Electron，安装后约 660MB、运行内存约 150–300MB。平时完全离线、无遥测；仅当你手动点「检查更新 / 下载更新」时才会访问 Gitee / GitHub。
+体积说明：基于 Electron，安装后约 660MB、运行内存约 150–300MB。平时完全离线；联网只有两种情况：①首次安装发送一次匿名计数（仅版本号与平台，不含任何个人信息，成功后不再请求）；②你手动点「检查更新 / 下载更新」时访问 Gitee / GitHub。
 
 ## 源码仓库
 
@@ -117,6 +117,7 @@ BXC_PET_PLATFORM=win32 npm run smoke   # 把展示逻辑模拟成 Windows 再跑
   - 开着保护但探测器失联 / 不支持时，**保守遮蔽**并明确提示，绝不把「检测不了」当成「没有风险」。
 - 边界（如实说明）：录屏识别是**运行中进程白名单**，不在名单里的录屏工具识别不到；通用录屏和自绘密码框无法保证全部识别；macOS 的系统内容保护开关（跟随同一开关）能挡住部分截图 / 录屏 API，但不能承诺「任何软件都拍不到」。
 - 探测器只输出布尔结论（有没有密码框 / 全屏 / 录屏软件），不读取输入内容、窗口标题或剪贴板；源码在 `native/`。
+- **安装计数**：首次安装成功上报一次（请求只含版本号与平台，例如 `v2.7.3 / darwin-arm64`），成功后永久置位不再请求；不上报 IP、设备信息或任何使用行为，服务端明细日志也不含 IP。可在仓库 `deploy/pet-install.php` 查看服务端实现。
 - 所有设置存在本机：macOS 在 `~/Library/Application Support/Cyberpet/`，Windows 在 `%APPDATA%\Cyberpet\`；开发模式的配置在 `Cyberpet-dev/`，与打包版互不干扰。
 
 ## 开发
@@ -185,9 +186,9 @@ cd tools && swiftc -O -o headcut headcut.swift
 ```js
 const AUTHOR = {
   show: true,
-  name: '凉拌卡皮巴拉',
-  douyin: 'https://v.douyin.com/sAG1aUn2fRE/',
-  douyinId: 'Chrison_Leon',
+  name: '目的地',
+  douyin: 'https://v.douyin.com/TynhJBIGu9k/',
+  douyinId: 'Destina_L',
   github: 'https://github.com/ChrisonLeon/Cyberpet',
   gitee: 'https://gitee.com/chrison/Cyberpet',
 };
@@ -202,7 +203,7 @@ const AUTHOR = {
 
 ## 支持作者
 
-如果 Cyberpet 给你带来了快乐，欢迎「为爱发电」请作者（凉拌卡皮巴拉，抖音 @Chrison_Leon）喝杯奶茶；
+如果 Cyberpet 给你带来了快乐，欢迎「为爱发电」请作者（目的地，抖音 @Destina_L）喝杯奶茶；
 控制面板底部「支持」一行可随时找到收款码（点击放大）。
 
 <p>

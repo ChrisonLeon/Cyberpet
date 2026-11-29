@@ -1,15 +1,15 @@
 {
-  "version": "2.7.5",
-  "notes": "暴走文字气泡去掉固定火焰图标（文字可自定义）；「暴走中」开关开启瞬间播一次完整触发；安装包名统一为 Cyberpet-*",
+  "version": "2.7.6",
+  "notes": "作者信息更新（目的地 / @Destina_L）；新增首次安装匿名计数（仅版本+平台，成功一次后不再请求）",
   "urls": {
     "darwin-arm64": [
-      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.7.5/Cyberpet-2.7.5-mac-arm64.zip"
+      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.7.6/Cyberpet-2.7.6-mac-arm64.zip"
     ],
     "darwin-x64": [
-      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.7.5/Cyberpet-2.7.5-mac-x64.zip"
+      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.7.6/Cyberpet-2.7.6-mac-x64.zip"
     ],
     "win32-x64": [
-      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.7.5/Cyberpet-2.7.5-setup.exe"
+      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.7.6/Cyberpet-2.7.6-setup.exe"
     ]
   }
 }

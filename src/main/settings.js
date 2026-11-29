@@ -33,6 +33,7 @@ const DEFAULTS = {
   petPos: null,
   panelPos: null,
   installChecked: false, // macOS：已在「应用程序」目录或用户已拒绝移动提示
+  installCounted: false, // 安装计数：首次安装成功上报一次后置位，之后不再请求网络
 };
 
 const ENUMS = {

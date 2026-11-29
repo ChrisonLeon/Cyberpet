@@ -32,9 +32,9 @@ const AUDIO_PICK_EXTS = ['mp3', 'wav', 'm4a', 'aac', 'ogg'];
 // 作者信息：显示在控制面板底部「支持」一行
 const AUTHOR = {
   show: true,
-  name: '凉拌卡皮巴拉',
-  douyin: 'https://v.douyin.com/sAG1aUn2fRE/', // 抖音主页（短链接）
-  douyinId: 'Chrison_Leon',
+  name: '目的地',
+  douyin: 'https://v.douyin.com/TynhJBIGu9k/', // 抖音主页（短链接）
+  douyinId: 'Destina_L',
   github: 'https://github.com/ChrisonLeon/Cyberpet',
   gitee: 'https://gitee.com/chrison/Cyberpet',
 };
@@ -480,6 +480,18 @@ function requestAccessibility() {
   }
 }
 
+// 首次安装匿名计数：只上报版本号与平台（无任何个人信息），成功一次后永久置位；
+// 失败（离线/超时）不提示、下次启动静默重试。仅打包版生效，开发/自测不计。
+const INSTALL_URL = 'https://wechat.chrison.cn/pet-install.php';
+
+function countInstall() {
+  if (settings.installCounted || !app.isPackaged) return;
+  const p = new URLSearchParams({ v: app.getVersion(), p: `${REAL_PLATFORM}-${process.arch}`, k: 'cyberpet-install' });
+  fetch(`${INSTALL_URL}?${p}`, { signal: AbortSignal.timeout(6000) })
+    .then((res) => { if (res.ok) store.set({ installCounted: true }); })
+    .catch(() => { /* 离线/超时：下次启动重试 */ });
+}
+
 // 选完头像 / 配音：选中哪个就用哪个，立刻生效。文件会复制进应用自己的数据目录，原文件之后挪走也不影响。
 async function importHead(e, srcPath, lastDir) {
   const head = await importFile(srcPath, at(userDataDir, 'heads'), 10, [settings.head]);
@@ -710,6 +722,7 @@ async function boot() {
   // 会话级全局键鼠钩子跟着停摆，全系统的鼠标键盘事件会被堵死（退出应用才恢复）。
   // prevent-app-suspension 让进程常驻不挂起，钩子才能持续放行事件。
   powerSaveBlocker.start('prevent-app-suspension');
+  countInstall();
   if (settings.hookOn !== false) hook.start();
   requestAccessibility();
   watchHook();
