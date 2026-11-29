@@ -221,8 +221,6 @@ body:not(.sticker) #torso { filter: drop-shadow(0 3px 4px rgba(0, 0, 0, .26)); }
 #speech.show { opacity: 1; transform: translateX(-50%) scale(1); }
 #speech.soft { border-color: #8fb6ff; color: #3568d4; box-shadow: 0 6px 18px rgba(90, 140, 255, .25); }
 #speech.soft::after { border-color: #8fb6ff; }
-#speechFlame { display: none; width: 17px; height: 21px; flex: none; }
-#speech.fire #speechFlame { display: block; }
 body.angry #speech.show { animation: bubbleShake .28s linear infinite; }
 @keyframes bubbleShake { 0%, 100% { transform: translateX(-50%) rotate(0deg); } 25% { transform: translateX(calc(-50% - 2px)) rotate(-1.5deg); } 75% { transform: translateX(calc(-50% + 2px)) rotate(1.5deg); } }
 

@@ -512,7 +512,7 @@
     springSquash.kick(0.08);
     // 头顶文字来自面板的自定义输入框，留空就不显示
     const text = typeof s.angryText === 'string' ? s.angryText.trim() : '';
-    if (text) say(text, 2700, 'fire');
+    if (text) say(text, 2700);
     const src = voiceSource(s, cfg.meta);
     if (s.headMode === 'photo' && cfg.meta.headType === 'image') {
       // 动态头像（GIF/APNG）只在触发时播：切回动画本体，重新赋 src 让动画从头开始
@@ -561,7 +561,6 @@
   function say(text, ms, kind) {
     el.speechText.textContent = text;
     el.speech.classList.toggle('soft', kind === 'soft');
-    el.speech.classList.toggle('fire', kind === 'fire');
     el.speech.classList.add('show');
     clearTimeout(speechTimer);
     speechTimer = setTimeout(clearSpeech, ms);
