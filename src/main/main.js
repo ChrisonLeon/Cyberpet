@@ -34,7 +34,7 @@ const AUTHOR = {
   show: true,
   name: '目的地',
   douyin: 'https://v.douyin.com/TynhJBIGu9k/', // 抖音主页（短链接）
-  douyinId: 'Destina_L',
+  douyinId: 'Destination_L',
   github: 'https://github.com/ChrisonLeon/Cyberpet',
   gitee: 'https://gitee.com/chrison/Cyberpet',
 };

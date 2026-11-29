@@ -188,7 +188,7 @@ const AUTHOR = {
   show: true,
   name: '目的地',
   douyin: 'https://v.douyin.com/TynhJBIGu9k/',
-  douyinId: 'Destina_L',
+  douyinId: 'Destination_L',
   github: 'https://github.com/ChrisonLeon/Cyberpet',
   gitee: 'https://gitee.com/chrison/Cyberpet',
 };
@@ -203,7 +203,7 @@ const AUTHOR = {
 
 ## 支持作者
 
-如果 Cyberpet 给你带来了快乐，欢迎「为爱发电」请作者（目的地，抖音 @Destina_L）喝杯奶茶；
+如果 Cyberpet 给你带来了快乐，欢迎「为爱发电」请作者（目的地，抖音 @Destination_L）喝杯奶茶；
 控制面板底部「支持」一行可随时找到收款码（点击放大）。
 
 <p>
