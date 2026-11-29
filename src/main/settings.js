@@ -10,7 +10,7 @@ const DEFAULTS = {
   headOffset: null,     // 头像相对默认位置的偏移 {x, y}
   headLock: false,      // 锁定头像位置：锁定后不能拖动头像
   petScale: 1.0,        // 整体大小（窗口 + 内容一起缩放）
-  angryLine: false,     // 「能别放屁吗」台词开关：选中后触发时在头上显示台词；未选中只暴躁敲键盘
+  angryLine: false,     // 「能别放屁吗」开关：选中=生气（快速敲键盘+头顶台词+声音，打字太猛也会触发）；未选中=触发时正常打字，不判断打字速度
   kbDir: 'reverse',     // 键鼠方向：reverse 反向（默认，鼠标在右）| forward 正向（键盘朝向宠物自己，鼠标在左）
   sticker: true,        // 贴纸白边
   stickerWidth: 1,      // 贴纸白边粗细 0–4px（0 = 无白边纯剪影）

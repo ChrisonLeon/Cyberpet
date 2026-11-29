@@ -171,7 +171,7 @@ async function runSelfTest(ctx) {
     check(dist(await js(pet, PAW_CENTER('pawL')), await js(pet, KEY_CENTER('a'))) <= 6, '按住不放时爪子应当停在 A 上');
   });
 
-  await step('knock', async () => { // 敲一下脑袋 → 暴躁（台词是独立开关，默认关）
+  await step('knock', async () => { // 敲一下脑袋：选中=生气（狂敲+台词）；未选中=只正常打字
     const knock = async () => {
       mouse('mouseMove', 214, 150);
       await sleep(60);
@@ -180,20 +180,26 @@ async function runSelfTest(ctx) {
       mouse('mouseUp', 214, 150);
       await sleep(220);
     };
-    await js(pet, "document.getElementById('speech').classList.remove('show'); 1");
+    await js(pet, "document.getElementById('speech').classList.remove('show'); document.querySelectorAll('.kcap').forEach(n => n.remove()); 1");
+    const beforeOff = await js(pet, "document.querySelectorAll('.kcap').length");
     await knock();
+    await sleep(400); // 等正常打字冒出几个气泡
+    const off = JSON.parse(await js(pet, "JSON.stringify({ angry: document.body.classList.contains('angry'),"
+      + " speech: document.getElementById('speech').classList.contains('show'), bubbles: document.querySelectorAll('.kcap').length })"));
     await shot('03-knock');
-    check(await js(pet, "document.body.classList.contains('angry')"), '敲脑袋没有触发暴躁');
-    check(await js(pet, "!document.getElementById('speech').classList.contains('show')"), '台词开关关闭时不应显示台词');
+    check(off.angry === false, `未选中开关时敲脑袋不应生气（${JSON.stringify(off)}）`);
+    check(off.speech === false, '未选中开关时不应显示台词');
+    check(off.bubbles > beforeOff, `未选中开关时敲脑袋应正常打字（气泡 ${beforeOff}→${off.bubbles}）`);
     check(await js(pet, "document.querySelector('.flame') === null"), '不应该再有火焰动画元素');
-    await setSettings({ angryLine: true }); // 打开独立台词开关
+    await setSettings({ angryLine: true }); // 打开开关：触发 = 生气状态
     await sleep(200);
-    await js(pet, "document.getElementById('speech').classList.remove('show'); 1");
+    await js(pet, "document.getElementById('speech').classList.remove('show'); document.querySelectorAll('.kcap').forEach(n => n.remove()); 1");
     await knock();
-    check(await js(pet, "document.getElementById('speech').classList.contains('show')"), '台词开关打开后敲脑袋应显示台词');
+    check(await js(pet, "document.body.classList.contains('angry')"), '选中开关后敲脑袋应进入生气状态');
+    check(await js(pet, "document.getElementById('speech').classList.contains('show')"), '选中开关后敲脑袋应显示台词');
     check((await js(pet, "document.getElementById('speechText').textContent")).includes('能别放屁吗'), '台词内容不对');
     await shot('03-knock-line');
-    await setSettings({ angryLine: false });
+    // 保持选中：后面的声音触发步骤依赖生气路径播放配音/原声；结束时由 DEFAULTS 复位
     await sleep(2600);
   });
 
@@ -472,7 +478,7 @@ async function runSelfTest(ctx) {
     await setSettings({ head: null });
   });
 
-  await step('rage-mode', async () => { // 没有导入配音：不显示台词也不播音，逐渐暴躁疯狂打字
+  await step('rage-mode', async () => { // 选中开关 + 没有导入配音：显示台词、合成音，逐渐暴躁疯狂打字
     await setSettings({ head: null, headMode: 'photo', headLock: true, voice: null });
     await sleep(300);
     await js(pet, "document.getElementById('speech').classList.remove('show'); document.querySelectorAll('.kcap').forEach(n => n.remove()); 1"); // 清掉上一步残留的气泡和台词
@@ -483,7 +489,7 @@ async function runSelfTest(ctx) {
       + " bubbles: document.querySelectorAll('.kcap').length, angry: document.body.classList.contains('angry') })"));
     const vs = await voiceState();
     check(r.angry === true, '暴躁模式应有生气表情');
-    check(r.speech === false, `台词开关关闭时不应显示台词（${JSON.stringify(r)}）`);
+    check(r.speech === true, `选中开关时暴躁应显示台词（${JSON.stringify(r)}）`);
     check(r.bubbles > bubblesBefore + 2, `暴躁时应疯狂击打键盘（气泡 ${bubblesBefore}→${r.bubbles}）`);
     check(vs.audioTried === false && !vs.audioPlaying, `没有配音时不应播放媒体声音（${JSON.stringify(vs)}）`);
     await shot('07-rage');

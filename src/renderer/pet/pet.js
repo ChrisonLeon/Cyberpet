@@ -372,9 +372,11 @@
 
   function onKey(ev) {
     const now = st.t;
-    if (now - st.lastInputAt > 3) st.combo.length = 0;
+    const staleCombo = now - st.lastInputAt > 3;
     typeKey(ev);
     if (ev.mod) return; // 修饰键也算按了一下，但不计入「敲得太快」
+    if (!(cfg.settings && cfg.settings.angryLine)) return; // 未选中「能别放屁吗」：不判断打字速度，敲多快都不生气
+    if (staleCombo) st.combo.length = 0;
     st.combo.push(now);
     while (st.combo.length && st.combo[0] < now - 2.2) st.combo.shift();
     // 敲得太猛也会被嫌弃（同一波怒气冷却 5 秒）
@@ -499,14 +501,20 @@
     const now = st.t;
     st.lastAngerAt = now;
     const s = cfg.settings;
-    // 「能别放屁吗」触发：逐渐暴躁 → 自动疯狂击打键盘（速度越打越快），两种状态都有
+    if (!s.angryLine) {
+      // 未选中「能别放屁吗」：不生气、不播音，敲脑袋只换来一段正常打字
+      st.demoUntil = now + 2.8;
+      st.demoIdx = 0;
+      springTailTip.kick(rand(2, 4));
+      return;
+    }
+    // 选中「能别放屁吗」：逐渐暴躁 → 自动疯狂击打键盘（速度越打越快）+ 头顶台词 + 声音
     st.angryUntil = now + 2.6;
     st.rageUntil = now + 2.6;
     st.rageT0 = now;
     springTailTip.kick(8);
     springSquash.kick(0.08);
-    // 台词只在选中「能别放屁吗」时显示；声音独立：有导入配音就播配音，没有就用合成音效
-    if (s.angryLine) say(ANGRY_LINE, 2700, 'fire');
+    say(ANGRY_LINE, 2700, 'fire');
     const src = voiceSource(s, cfg.meta);
     if (s.headMode === 'photo' && cfg.meta.headType === 'image') {
       // 动态头像（GIF/APNG）只在触发时播：切回动画本体，重新赋 src 让动画从头开始
