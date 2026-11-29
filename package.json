@@ -31,7 +31,7 @@
     "appId": "top.baixiaochun.pet",
     "productName": "Cyberpet",
     "copyright": "Copyright © 2026 ChrisonLeon",
-    "artifactName": "BaiXiaoChunPet-${version}-${os}-${arch}.${ext}",
+    "artifactName": "Cyberpet-${version}-${os}-${arch}.${ext}",
     "directories": {
       "output": "dist",
       "buildResources": "build"
