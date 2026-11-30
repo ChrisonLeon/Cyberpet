@@ -7,3 +7,6 @@ dist/
 .selftest/
 .DS_Store
 .github/
+
+# 内部开发笔记（不入库）
+DEV-NOTES.md
