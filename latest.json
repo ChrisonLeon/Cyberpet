@@ -1,15 +1,15 @@
 {
-  "version": "2.8.1",
-  "notes": "新增「小豚鼠」身子（白小纯专属：奶油白+棕斑、黑豆眼、粉鼻耳、头顶呆毛+粉蝴蝶结、无尾巴圆滚滚）",
+  "version": "2.9.0",
+  "notes": "「小豚鼠」改为写实照片风身子（白小纯专属，AI 生图素材），打字/暴走时整只轻蹦",
   "urls": {
     "darwin-arm64": [
-      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.8.1/Cyberpet-2.8.1-mac-arm64.zip"
+      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.9.0/Cyberpet-2.9.0-mac-arm64.zip"
     ],
     "darwin-x64": [
-      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.8.1/Cyberpet-2.8.1-mac-x64.zip"
+      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.9.0/Cyberpet-2.9.0-mac-x64.zip"
     ],
     "win32-x64": [
-      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.8.1/Cyberpet-2.8.1-setup.exe"
+      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.9.0/Cyberpet-2.9.0-setup.exe"
     ]
   }
 }

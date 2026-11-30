@@ -28,13 +28,6 @@ body[data-body="orange"] {
   --whisk: #c99a62; --nose: #ff8f6b; --eye: #6fc7ff; --ear-in: #ffc2a1; --mouth: #a86a3d; --blush-o: .7;
   --tail: #f2a24d; --tail-tip: #fff6ea; --tail-hi: #ffd08a;
 }
-body[data-body="guinea"] {
-  --fur: #f2e3c4; --fur-hi: #faf3e2; --fur-line: #d9c49a; --patch: #e8b97a; --arm: #f2e3c4; --arm-edge: rgba(255, 255, 255, .9);
-  --paw: #f6ead2; --paw-line: rgba(150, 110, 70, .45); --pad: #ffb3ae;
-  --collar: #ff8fb8; --collar-hi: #ffc3da;
-  --whisk: #b7a68c; --nose: #ff9aa8; --eye: #4a3a33; --ear-in: #e8a3a0; --mouth: #a8816a; --blush-o: .75;
-  --tail: #f2e3c4; --tail-tip: #f2e3c4; --tail-hi: #d9c49a;
-}
 body[data-body="cream"] {
   --fur: #ffe9c4; --fur-hi: #fff8e9; --fur-line: #ecd3a8; --patch: #f7d9ad; --arm: #ffe9c4; --arm-edge: rgba(214, 178, 128, .55);
   --paw: #fff3dd; --paw-line: #ecd3a8; --pad: #ffb9c3;
@@ -164,12 +157,19 @@ body:not(.sticker) #headImg, body:not(.sticker) #headCartoon { filter: drop-shad
   100% { transform: translate(-50%, -100%) scale(1, 1); }
 }
 #headCartoon .ear, #headCartoon .face { fill: var(--fur); }
-/* 小豚鼠：耳朵缩小贴近头侧（transform-origin 在耳根），黑豆眼 */
-body[data-body="guinea"] #headCartoon .ear { transform-box: fill-box; transform-origin: 50% 100%; transform: scale(.62); }
-body[data-body="guinea"] #headCartoon .ear-in { opacity: .85; }
-body[data-body="guinea"] #headCartoon .tuft { fill: var(--patch); }
-body[data-body="guinea"] #headCartoon .bow path { fill: #ff9dc0; stroke: #e87fa5; stroke-width: .8; }
-body[data-body="guinea"] #headCartoon .bow circle { fill: #e87fa5; }
+/* 小豚鼠（白小纯专属）：整只豚鼠是一张写实图片身子（含头和前爪），隐藏矢量身/臂爪/头部元素 */
+#torsoImg, #torsoImgGhost { display: none; }
+body[data-body="guinea"] #torsoImg, body[data-body="guinea"] #torsoImgGhost { display: block; }
+body[data-body="guinea"] #torso,
+body[data-body="guinea"] #fore,
+body[data-body="guinea"] #head { display: none; }
+#torsoImgGhost {
+  filter: brightness(0) invert(1)
+    drop-shadow(calc(var(--sticker-w, 1px) * .3) 0 0 #fff) drop-shadow(calc(var(--sticker-w, 1px) * -.3) 0 0 #fff)
+    drop-shadow(0 calc(var(--sticker-w, 1px) * .3) 0 #fff) drop-shadow(0 calc(var(--sticker-w, 1px) * -.3) 0 #fff)
+    drop-shadow(0 5px 6px rgba(0, 0, 0, .28));
+}
+body.privacy #torsoImg { filter: brightness(.4) saturate(.6); }
 #headCartoon .ear-in { fill: var(--ear-in); }
 #headCartoon .patch { fill: var(--patch); display: none; }
 body[data-body="bluewhite"] #headCartoon .patch { display: block; }

@@ -50,7 +50,7 @@
   const el = {
     stage: $('#stage'),
     body: document.body,
-    headAnim: $('#headAnim'), headImg: $('#headImg'), headGhost: $('#headGhost'), cartoon: $('#headCartoon'),
+    headAnim: $('#headAnim'), headImg: $('#headImg'), headGhost: $('#headGhost'), cartoon: $('#headCartoon'), torsoImg: $('#torsoImg'), torsoImgGhost: $('#torsoImgGhost'),
     headStatic: $('#headStatic'), headStaticGhost: $('#headStaticGhost'),
     torso: $('#torso'), tailSil: null, tailColor: null, tailTipC: null, bell: null, pawL: $('#pawL'), pawR: $('#pawR'),
     armL: $('#armL'), armR: $('#armR'), armLEdge: $('#armLEdge'), armREdge: $('#armREdge'),
@@ -86,14 +86,80 @@
   // ---------- 设置 ----------
   function buildBody() {
     const v = cfg.settings.body;
+    if (v === 'guinea') { buildGuineaImage(); return; } // 小豚鼠：整只是一张写实图片（含头和前爪）
     el.torso.innerHTML = ART.torsoMarkup(v);
     el.tailSil = el.torso.querySelector('#tailSil');
     el.tailColor = el.torso.querySelector('#tailColor');
     el.tailTipC = el.torso.querySelector('#tailTipC');
-    el.cartoon.innerHTML = ART.cartoonHeadMarkup(v);
+    el.cartoon.innerHTML = ART.cartoonHeadMarkup();
     el.pawL.innerHTML = ART.pawMarkup();
     el.pawR.innerHTML = ART.pawMarkup();
     el.bell = el.torso.querySelector('#bell');
+  }
+
+  // 小豚鼠图片身子：加载白底图 → 运行时洪泛抠掉背景 → 裁到包围盒 → 按舞台尺寸绘制
+  let guineaSource = null;
+  let guineaReady = false;
+  let guineaKick = 0;
+  function buildGuineaImage() {
+    const finish = (img) => {
+      const W = img.naturalWidth, H = img.naturalHeight;
+      const c = document.createElement('canvas');
+      c.width = W; c.height = H;
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0);
+      const d = ctx.getImageData(0, 0, W, H);
+      const px = d.data;
+      const stack = [];
+      for (let x = 0; x < W; x++) { stack.push(x, (H - 1) * W + x); }
+      for (let y = 0; y < H; y++) { stack.push(y * W, y * W + W - 1); }
+      const nearWhite = (i) => {
+        const r = px[i], g = px[i + 1], b = px[i + 2];
+        const lo = Math.min(r, g, b), hi = Math.max(r, g, b);
+        return lo >= 225 && hi - lo <= 16;
+      };
+      const seen = new Uint8Array(W * H);
+      while (stack.length) {
+        const i = stack.pop();
+        if (seen[i]) continue;
+        seen[i] = 1;
+        if (!nearWhite(i * 4)) continue;
+        px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = px[i * 4 + 3] = 0;
+        const x = i % W, y = (i / W) | 0;
+        if (x > 0) stack.push(i - 1);
+        if (x < W - 1) stack.push(i + 1);
+        if (y > 0) stack.push(i - W);
+        if (y < H - 1) stack.push(i + W);
+      }
+      let minX = W, minY = H, maxX = -1, maxY = -1;
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          if (px[(y * W + x) * 4 + 3] > 8) {
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+          }
+        }
+      }
+      if (maxX < 0) return;
+      const bw = maxX - minX + 1, bh = maxY - minY + 1;
+      const h = 300, w = Math.round(bw / bh * h); // 舞台目标：高 300px，底边贴 y=326（藏在键盘后）
+      for (const canvas of [el.torsoImgGhost, el.torsoImg]) {
+        canvas.width = bw; canvas.height = bh;
+        canvas.getContext('2d').putImageData(d, -minX, -minY);
+        canvas.style.left = `${(197 - w / 2).toFixed(1)}px`;
+        canvas.style.top = `${(326 - h).toFixed(1)}px`;
+        canvas.style.width = `${w}px`;
+        canvas.style.height = `${h}px`;
+      }
+      guineaReady = true;
+    };
+    if (guineaSource) return finish(guineaSource);
+    const img = new Image();
+    img.onload = () => { guineaSource = img; finish(img); };
+    img.onerror = () => console.error('小豚鼠图片加载失败');
+    img.src = '../../../assets/bodies/guinea.png';
   }
 
   // 方向只在这里维护，反向时鼠标摆在右侧；CSS 和伸爪目标共用布局。
@@ -133,6 +199,7 @@
 
   // 头像装载：比较真实 src，变了才重设（避免动态图无谓重播）
   function applyHeadMedia(payload) {
+    if (cfg.settings.body === 'guinea') return; // 图片身子自带头
     const m = payload.meta;
     el.body.dataset.media = 'image';
     el.body.dataset.anim = 'static'; // 一律先停在首帧快照
@@ -148,7 +215,7 @@
 
   // 动态头像（GIF / APNG）平时只显示第 0 帧快照：把图片画到 canvas 上当静止立绘
   function snapshotHead() {
-    if (el.body.dataset.media !== 'image' || !el.headImg.naturalWidth) return;
+    if (cfg.settings.body === 'guinea' || el.body.dataset.media !== 'image' || !el.headImg.naturalWidth) return;
     for (const c of [el.headStatic, el.headStaticGhost]) {
       c.width = el.headImg.naturalWidth;
       c.height = el.headImg.naturalHeight;
@@ -459,13 +526,15 @@
     const text = typeof s.angryText === 'string' ? s.angryText.trim() : '';
     if (text) say(text, 2700);
     const src = voiceSource(s, cfg.meta);
-    // 动态头像（GIF/APNG）只在触发时播：切回动画本体，重新赋 src 让动画从头开始
-    if (s.headMode === 'photo') {
+    if (s.headMode === 'photo' && cfg.settings.body !== 'guinea') {
+      // 动态头像（GIF/APNG）只在触发时播：切回动画本体，重新赋 src 让动画从头开始
       el.body.dataset.anim = 'play';
       const cur = el.headImg.getAttribute('src');
       if (cur) el.headImg.src = cur;
       const vd = src === 'voice' && Number.isFinite(el.voice.duration) && el.voice.duration > 0 ? el.voice.duration : 2.7;
       st.animUntil = st.t + vd;
+    } else if (cfg.settings.body === 'guinea') {
+      guineaKick = 1; // 整只豚鼠蹦一下
     }
     if (src === 'voice') playVoice();
     else sfx.angry();
@@ -676,6 +745,7 @@
 
   function update(dt) {
     const t = st.t;
+    guineaKick = Math.max(0, guineaKick - dt * 3.5);
     const anger = st.anger;
     st.typing = Math.max(0, st.typing - dt * 1.6);
     st.anger = t < st.angryUntil ? Math.min(1, st.anger + dt * 10) : Math.max(0, st.anger - dt * 3);
@@ -810,8 +880,12 @@
     if (el.bell) el.bell.style.transform = `rotate(${(7 * Math.sin(t * 2.1 - 1.3) + typing * 10 * Math.sin(t * 25)).toFixed(2)}deg)`;
     if ((cfg.settings ? cfg.settings.headMode : 'photo') === 'cartoon') {
       const ears = el.cartoon.querySelectorAll('.ear');
-      const earScale = (cfg.settings ? cfg.settings.body : '') === 'guinea' ? ' scale(.62)' : ''; // 小豚鼠耳朵缩小
-      ears.forEach((e, i) => { e.style.transform = `rotate(${(fx.earWig * (i === 0 ? 1 : -1)).toFixed(1)}deg)` + earScale; });
+        ears.forEach((e, i) => { e.style.transform = `rotate(${(fx.earWig * (i === 0 ? 1 : -1)).toFixed(1)}deg)`; });
+    }
+    if (el.body.dataset.body === 'guinea' && el.torsoImg) {
+      const bounce = guineaKick * 6 * Math.sin(t * 26) + Math.sin(t * 2.1) * 1.5;
+      el.torsoImg.style.transform = `translateY(${bounce.toFixed(1)}px) rotate(${(springSpine.x * .12).toFixed(2)}deg)`;
+      el.torsoImgGhost.style.transform = el.torsoImg.style.transform;
     }
 
     const L = paw.L;

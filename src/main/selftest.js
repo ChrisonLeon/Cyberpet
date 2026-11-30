@@ -81,10 +81,6 @@ async function runSelfTest(ctx) {
     if (fb && target[0] !== name) { k[0] += fb[1]; k[1] += fb[2]; }
     if (pawId) {
       const d = dist(await js(pet, PAW_CENTER(pawId)), k);
-      if (d > tol) {
-        const dbg = await js(pet, "JSON.stringify({ L: window.__pawDebug ? window.__pawDebug('pawL') : null, R: window.__pawDebug ? window.__pawDebug('pawR') : null, span: window.__kbSpanDebug ? window.__kbSpanDebug() : null })");
-        check(false, `${name}: ${pawId} 爪离目标位置 ${d.toFixed(1)}px 目标=${JSON.stringify(k)} ${dbg}`);
-      }
       check(d <= tol, `${name}: ${pawId} 爪离目标位置 ${d.toFixed(1)}px`);
     } else {
       const d = Math.min(dist(await js(pet, PAW_CENTER('pawL')), k), dist(await js(pet, PAW_CENTER('pawR')), k));
