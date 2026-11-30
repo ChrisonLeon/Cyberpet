@@ -3,7 +3,7 @@ const fs = require('fs');
 const path = require('path');
 
 const DEFAULTS = {
-  body: 'black',        // black 小黑猫身 | bluewhite 蓝白小猫身 | orange 橘猫身 | cream 奶黄猫身
+  body: 'black',        // black 小黑猫身 | bluewhite 蓝白小猫身 | orange 橘猫身 | cream 奶黄猫身 | guinea 小豚鼠身（白小纯专属）
   headMode: 'cartoon',  // cartoon Q版猫头（默认）| photo 真人抠头（图片或视频）
   head: null,           // null = 内置默认头像，否则是 userData/heads 下的绝对路径
   headScale: 1.1,
@@ -37,7 +37,7 @@ const DEFAULTS = {
 };
 
 const ENUMS = {
-  body: ['black', 'bluewhite', 'orange', 'cream'],
+  body: ['black', 'bluewhite', 'orange', 'cream', 'guinea'],
   headMode: ['photo', 'cartoon'],
   switchSound: ['mahjong', 'blue', 'woodfish', 'kitten'],
   desk: ['transparent', 'bluewhite', 'dark', 'none'],

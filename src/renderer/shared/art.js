@@ -50,6 +50,33 @@
 </g>`;
 
   function torsoMarkup(variant) {
+    if (variant === 'guinea') {
+      // 小豚鼠（白小纯专属）：无尾巴的圆身子，奶油毛+白肚+额棕斑；耳朵靠 CSS 缩小
+      return `
+<defs>
+  <radialGradient id="torsoShade" cx="38%" cy="26%" r="95%">
+    <stop offset="0" stop-color="var(--fur-hi)"/><stop offset="1" stop-color="var(--fur)"/>
+  </radialGradient>
+  <radialGradient id="bellGrad" cx="35%" cy="30%" r="80%">
+    <stop offset="0" stop-color="#fff6c2"/><stop offset=".55" stop-color="#ffd23f"/><stop offset="1" stop-color="#df9600"/>
+  </radialGradient>
+  <clipPath id="torsoClip"><path d="${TORSO_PATH}"/></clipPath>
+</defs>
+<g class="sil"><path d="${TORSO_PATH}" fill="#fff" stroke="#fff" stroke-width="1" stroke-linejoin="round"/></g>
+<path d="${TORSO_PATH}" fill="url(#torsoShade)"/>
+<g clip-path="url(#torsoClip)" fill="var(--patch)">
+  <path d="M30 114 C 26 74, 42 20, 80 16 C 78 40, 74 66, 72 118 L 30 114 Z"/>
+  <path d="M96 18 C 118 24, 134 46, 142 76 C 126 64, 106 46, 96 18 Z"/>
+</g>
+<g clip-path="url(#torsoClip)" fill="#fffdf6">
+  <ellipse cx="80" cy="96" rx="34" ry="26"/>
+</g>
+<path class="string" d="M62 36 q -3 8 -2 13"/><path class="string" d="M98 36 q 3 8 2 13"/>
+<circle class="aglet" cx="60" cy="50" r="1.8"/><circle class="aglet" cx="100" cy="50" r="1.8"/>
+<path class="collar" d="M58 30 Q 80 52 102 30"/>
+<path class="collar-hi" d="M62 31 Q 80 48 98 31"/>
+${BELL}`;
+    }
     return `
 <defs>
   <radialGradient id="torsoShade" cx="38%" cy="26%" r="95%">
@@ -87,7 +114,7 @@ ${BELL}`;
 <circle class="bean" cx="9.5" cy="-4.5" r="2.1"/>`;
   }
 
-  function cartoonHeadMarkup() {
+  function cartoonHeadMarkup(variant) {
     const eye = (cx) => `
 <g class="eye">
   <ellipse class="iris" cx="${cx}" cy="92" rx="9.5" ry="11.5"/>
@@ -110,7 +137,13 @@ ${eye(57)}${eye(103)}
 <ellipse class="blush" cx="40" cy="108" rx="7" ry="4"/><ellipse class="blush" cx="120" cy="108" rx="7" ry="4"/>
 <path class="nose" d="M75.5 103.5 L 84.5 103.5 L 80 108.5 Z"/>
 <path class="mouth" d="M80 108.5 Q 80 115 73 115 M 80 108.5 Q 80 115 87 115"/>
-<path class="whisk" d="M16 96 L 40 98 M 18 108 L 41 105"/><path class="whisk" d="M144 96 L 120 98 M 142 108 L 119 105"/>`;
+<path class="whisk" d="M16 96 L 40 98 M 18 108 L 41 105"/><path class="whisk" d="M144 96 L 120 98 M 142 108 L 119 105"/>${variant === 'guinea' ? `
+<path class="tuft" d="M78 34 C 74 24, 76 16, 80 8 C 84 16, 86 24, 82 34 C 80 36, 79 36, 78 34 Z"/>
+<g class="bow">
+  <path d="M80 10 C 72 4, 64 6, 66 13 C 68 19, 75 18, 80 12 Z"/>
+  <path d="M80 10 C 88 4, 96 6, 94 13 C 92 19, 85 18, 80 12 Z"/>
+  <circle cx="80" cy="11" r="2.6"/>
+</g>` : ''}`;
   }
 
   const ROWS = [

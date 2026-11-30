@@ -90,7 +90,7 @@
     el.tailSil = el.torso.querySelector('#tailSil');
     el.tailColor = el.torso.querySelector('#tailColor');
     el.tailTipC = el.torso.querySelector('#tailTipC');
-    el.cartoon.innerHTML = ART.cartoonHeadMarkup();
+    el.cartoon.innerHTML = ART.cartoonHeadMarkup(v);
     el.pawL.innerHTML = ART.pawMarkup();
     el.pawR.innerHTML = ART.pawMarkup();
     el.bell = el.torso.querySelector('#bell');
@@ -810,7 +810,8 @@
     if (el.bell) el.bell.style.transform = `rotate(${(7 * Math.sin(t * 2.1 - 1.3) + typing * 10 * Math.sin(t * 25)).toFixed(2)}deg)`;
     if ((cfg.settings ? cfg.settings.headMode : 'photo') === 'cartoon') {
       const ears = el.cartoon.querySelectorAll('.ear');
-      ears.forEach((e, i) => { e.style.transform = `rotate(${(fx.earWig * (i === 0 ? 1 : -1)).toFixed(1)}deg)`; });
+      const earScale = (cfg.settings ? cfg.settings.body : '') === 'guinea' ? ' scale(.62)' : ''; // 小豚鼠耳朵缩小
+      ears.forEach((e, i) => { e.style.transform = `rotate(${(fx.earWig * (i === 0 ? 1 : -1)).toFixed(1)}deg)` + earScale; });
     }
 
     const L = paw.L;

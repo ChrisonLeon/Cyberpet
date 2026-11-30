@@ -155,6 +155,9 @@ test('猫身带实时计算的 S 形尾巴（含两只黄猫），人偶身没�
     assert.equal(torso.includes('tail-grp'), false, `${v}：不应再有刚体分段尾巴`);
   }
 
+  const guinea = ART.torsoMarkup('guinea');
+  for (const id of ['tailSil', 'tailColor', 'tailTipC']) assert.equal(guinea.includes(`id="${id}"`), false, `小豚鼠不应有尾巴（${id}）`);
+  assert.ok(guinea.includes('clip-path'), '小豚鼠应有花斑/白肚裁剪');
   // 实时路径：从尾根出发、贝塞尔平滑、无 NaN，尾尖段是共享几何的子路径
   for (const [base, tip] of [[0, 0], [25, -40], [-25, 60], [45, -70]]) {
     const { d, dTip } = ART.tailPathD(base, tip);

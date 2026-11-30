@@ -323,7 +323,7 @@ async function runSelfTest(ctx) {
   });
 
   let n = 10;
-  for (const body of ['black', 'bluewhite', 'orange', 'cream']) {
+  for (const body of ['black', 'bluewhite', 'orange', 'cream', 'guinea']) {
     for (const headMode of ['photo', 'cartoon']) {
       if (body === 'black' && headMode === 'photo') continue;
       await step(`look-${body}-${headMode}`, async () => {
@@ -526,7 +526,7 @@ async function runSelfTest(ctx) {
       + " privacyMoreOff: (document.getElementById('privacyMore').classList.contains('off') && !document.getElementById('privacyMore').open) })"));
     summary.panel = a;
     check(a.dirs === 0, '素材目录配置应当已经去掉');
-    check((await js(panel, "document.querySelectorAll('[data-body]').length")) === 4, '应当有 4 种身子（人偶身已删除）');
+    check((await js(panel, "document.querySelectorAll('[data-body]').length")) === 5, '应当有 5 种身子（含小豚鼠）');
     check((await js(panel, "document.querySelectorAll('[data-kb-dir]').length")) === 2, '应当有正向/反向两个键鼠方向按钮');
     check((await js(panel, "!!document.getElementById('privacyStatus')")) === true, '应当有隐私实际状态显示');
     check((await js(panel, "!!document.getElementById('petScale')")) === true, '应当有整体大小滑块');

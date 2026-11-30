@@ -1,15 +1,15 @@
 {
-  "version": "2.8.0",
-  "notes": "面板小屏自适应缩放（放不下自动等比缩小，极小屏滚动兜底）；清理视频头像遗留代码与无用工具",
+  "version": "2.8.1",
+  "notes": "新增「小豚鼠」身子（白小纯专属：奶油白+棕斑、黑豆眼、粉鼻耳、头顶呆毛+粉蝴蝶结、无尾巴圆滚滚）",
   "urls": {
     "darwin-arm64": [
-      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.8.0/Cyberpet-2.8.0-mac-arm64.zip"
+      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.8.1/Cyberpet-2.8.1-mac-arm64.zip"
     ],
     "darwin-x64": [
-      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.8.0/Cyberpet-2.8.0-mac-x64.zip"
+      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.8.1/Cyberpet-2.8.1-mac-x64.zip"
     ],
     "win32-x64": [
-      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.8.0/Cyberpet-2.8.0-setup.exe"
+      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.8.1/Cyberpet-2.8.1-setup.exe"
     ]
   }
 }
