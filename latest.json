@@ -1,15 +1,15 @@
 {
-  "version": "2.7.7",
-  "notes": "修正抖音号：Destination_L",
+  "version": "2.8.0",
+  "notes": "面板小屏自适应缩放（放不下自动等比缩小，极小屏滚动兜底）；清理视频头像遗留代码与无用工具",
   "urls": {
     "darwin-arm64": [
-      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.7.7/Cyberpet-2.7.7-mac-arm64.zip"
+      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.8.0/Cyberpet-2.8.0-mac-arm64.zip"
     ],
     "darwin-x64": [
-      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.7.7/Cyberpet-2.7.7-mac-x64.zip"
+      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.8.0/Cyberpet-2.8.0-mac-x64.zip"
     ],
     "win32-x64": [
-      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.7.7/Cyberpet-2.7.7-setup.exe"
+      "https://github.com/ChrisonLeon/Cyberpet/releases/download/v2.8.0/Cyberpet-2.8.0-setup.exe"
     ]
   }
 }

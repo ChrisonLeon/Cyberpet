@@ -25,7 +25,6 @@ const PET_SIZE = { width: 394, height: 430 };
 const PANEL_SIZE = { width: 840, height: 1070 }; // 宽高按内容实测校准（selftest「面板布局」日志），默认视图一屏放下、无滚动条
 const BANNER_H = 82; // 授权横幅出现时窗口扩高的量（横幅高度 + 上下边距）
 const ACTIONS = new Set(['type-demo', 'frenzy', 'mouse-demo', 'pat', 'angry']);
-const HEAD_VIDEO_EXTS = new Set(['mp4', 'webm', 'mov', 'm4v']);
 const IMAGE_PICK_EXTS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp'];
 const AUDIO_PICK_EXTS = ['mp3', 'wav', 'm4a', 'aac', 'ogg'];
 
@@ -383,13 +382,12 @@ function showHelp() {
 function meta() {
   const head = fileExists(settings.head) ? settings.head : null;
   const voice = fileExists(settings.voice) ? settings.voice : null;
-  const headType = head && HEAD_VIDEO_EXTS.has(path.extname(head).slice(1).toLowerCase()) ? 'video' : 'image';
   const strip = (file) => path.basename(file).replace(/^\d+(?:-\d{3})?-/, '');
   return {
     platform: PLATFORM,
     isMac: PLATFORM === 'darwin',
     author: AUTHOR.show ? { ...AUTHOR, show: undefined } : null,
-    headType, // 头像是图片还是视频，渲染层据此互斥显示
+    headType: 'image', // 视频头像已移除，恒为图片
     headSrc: pathToFileURL(head || at(assetsDir, 'heads', 'default-head.png')).href,
     headIsCustom: !!head,
     headName: head ? strip(head) : '默认头像',
@@ -573,9 +571,6 @@ function registerIpc() {
   ipcMain.on('pet:headOffset', (e, off) => {
     if (!isFromPet(e)) return;
     setSettings({ headOffset: off || null }); // 走 setSettings：更新内存 + 落盘 + 广播
-  });
-  ipcMain.on('pet:headBroken', (e) => {
-    if (isFromPet(e)) setSettings({ head: null, headMode: 'cartoon' }); // 头像打不开：回到默认的 Q 版猫头
   });
   ipcMain.on('pet:status', (e, s) => {
     if (!isFromPet(e) || !s) return;

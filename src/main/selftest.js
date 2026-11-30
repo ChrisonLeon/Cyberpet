@@ -426,16 +426,16 @@ async function runSelfTest(ctx) {
     check(r.meta.headType === 'image', '应当识别为图片头像');
     await sleep(400);
     const img = JSON.parse(await js(pet, "JSON.stringify({ ok: document.getElementById('headImg').complete && document.getElementById('headImg').naturalWidth > 0,"
-      + " shown: getComputedStyle(document.getElementById('headImg')).display, video: getComputedStyle(document.getElementById('headVideo')).display,"
+      + " shown: getComputedStyle(document.getElementById('headImg')).display,"
       + " anim: document.body.dataset.anim })"));
-    check(img.ok && img.video === 'none', `图片头像没有显示（${JSON.stringify(img)}）`);
+    check(img.ok === true, `图片头像没有显示（${JSON.stringify(img)}）`);
     check(img.anim === 'static', '图片头像平时应停在静态首帧');
     await shot(`${String(n++).padStart(2, '0')}-import-image`);
   });
 
   // audioTried：确实发起了配音播放。CI 机器通常没有声卡，play() 会被拒绝，所以不能只看 paused。
-  const voiceState = async () => JSON.parse(await js(pet, "(() => { const a = document.getElementById('voice'), v = document.getElementById('headVideo');"
-    + " return JSON.stringify({ audioTried: a.dataset.tried === '1', audioPlaying: !a.paused || a.ended, hasAudio: !!a.getAttribute('src'), videoMuted: v.muted }); })()"));
+  const voiceState = async () => JSON.parse(await js(pet, "(() => { const a = document.getElementById('voice');"
+    + " return JSON.stringify({ audioTried: a.dataset.tried === '1', audioPlaying: !a.paused || a.ended, hasAudio: !!a.getAttribute('src') }); })()"));
   const played = (s) => s.audioTried || s.audioPlaying;
   const trigger = async () => {
     await js(pet, "document.getElementById('voice').dataset.tried = ''; 1");

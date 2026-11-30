@@ -50,7 +50,7 @@
   const el = {
     stage: $('#stage'),
     body: document.body,
-    headAnim: $('#headAnim'), headImg: $('#headImg'), headGhost: $('#headGhost'), headVideo: $('#headVideo'), cartoon: $('#headCartoon'),
+    headAnim: $('#headAnim'), headImg: $('#headImg'), headGhost: $('#headGhost'), cartoon: $('#headCartoon'),
     headStatic: $('#headStatic'), headStaticGhost: $('#headStaticGhost'),
     torso: $('#torso'), tailSil: null, tailColor: null, tailTipC: null, bell: null, pawL: $('#pawL'), pawR: $('#pawR'),
     armL: $('#armL'), armR: $('#armR'), armLEdge: $('#armLEdge'), armREdge: $('#armREdge'),
@@ -77,7 +77,7 @@
     angryUntil: -9, anger: 0, lastAngerAt: -9,
     happyUntil: -9, lastInputAt: -9,
     petTilt: 0, lastSfx: -9, lastBubble: -9, lastHeart: -9, lastMeow: -9, lastPatLine: -9, lastTailKick: -9,
-    combo: [], voiceUntil: -9, animUntil: -9,
+    combo: [], animUntil: -9,
     rageUntil: -9, rageT0: -9, synthUntil: -9, // 暴躁动作、台词和声源互相独立
     fidget: null, // 闲时小动作：歪头 / 张望 / 抖耳朵 / 伸懒腰 / 挪窝
     fx: { lookX: 0, stretchY: 0, shiftX: 0, earWig: 0, tilt: 0 },
@@ -128,40 +128,17 @@
       el.body.classList.remove('mx-l', 'mx-r');
       el.body.dataset.anim = 'static'; // 动态头像回到首帧快照
       stopAudio();
-    } else if (wasStopped && cfg.settings && cfg.settings.headMode === 'photo' && cfg.meta.headType === 'video') {
-      const v = el.headVideo; // 恢复后视频回到首帧，等下一次触发再播
-      if (v.paused) { v.muted = true; try { v.currentTime = 0; } catch { /* 元数据未就绪 */ } }
     }
   }
 
-  // 头像互斥：比较真实 src，图片 A → 视频 → 图片 A 也必须重新装回图片。
+  // 头像装载：比较真实 src，变了才重设（避免动态图无谓重播）
   function applyHeadMedia(payload) {
     const m = payload.meta;
-    const v = el.headVideo;
-    el.body.dataset.media = m.headType;
-    el.body.dataset.anim = 'static'; // 图片头像一律先停在首帧快照
+    el.body.dataset.media = 'image';
+    el.body.dataset.anim = 'static'; // 一律先停在首帧快照
     cfg.headSrc = m.headSrc;
-    if (m.headType === 'video') {
-      const srcChanged = (v.getAttribute('src') || '') !== m.headSrc;
-      if (srcChanged) {
-        v.muted = true;
-        v.src = m.headSrc;
-        v.load();
-      }
-      el.headImg.removeAttribute('src');
-      el.headGhost.removeAttribute('src');
-      // 旧版视频头像（已不可再选）：停在首帧，触发时才无声播一次（playVideoOnce）
-      if (v.paused) {
-        v.muted = true;
-        try { v.currentTime = 0; } catch { /* 元数据未就绪 */ }
-      }
-    } else {
-      v.pause();
-      v.muted = true;
-      if (v.getAttribute('src')) { v.removeAttribute('src'); v.load(); }
-      for (const img of [el.headImg, el.headGhost]) {
-        if (img.getAttribute('src') !== m.headSrc) img.src = m.headSrc;
-      }
+    for (const img of [el.headImg, el.headGhost]) {
+      if (img.getAttribute('src') !== m.headSrc) img.src = m.headSrc;
     }
   }
 
@@ -191,7 +168,7 @@
     const prev = cfg.settings;
     const prevMeta = cfg.meta;
     const m = payload.meta;
-    const mediaChanged = prev && (prev.headMode !== s.headMode || prevMeta.headType !== m.headType || prevMeta.headSrc !== m.headSrc);
+    const mediaChanged = prev && (prev.headMode !== s.headMode || prevMeta.headSrc !== m.headSrc);
     const audioChanged = prev && (mediaChanged || prevMeta.voiceSrc !== m.voiceSrc);
     if (prev && prev.headLock !== s.headLock) { headMove = null; press = null; st.petTilt = 0; }
     if (audioChanged) stopAudio();
@@ -233,16 +210,6 @@
       el.headGhost.src = fallback;
     }
   });
-  // 视频打不开（文件被删、格式不支持）：告诉主进程换回内置头，别留一个黑框
-  el.headVideo.addEventListener('error', () => {
-    const v = el.headVideo;
-    const m = cfg.meta;
-    if (!m || m.headType !== 'video' || v.getAttribute('src') !== m.headSrc) return;
-    if (!v.error || v.error.code === 1 || (v.currentSrc && v.currentSrc !== m.headSrc)) return;
-    stopAudio();
-    window.pet.headBroken();
-  });
-
   // ---------- 键盘上每个键的位置（舞台坐标）----------
   let keyMap = null; // 键名 → [{ x, y, node }]
 
@@ -409,7 +376,7 @@
     if (s.keyBubbles && (now - st.lastBubble > 0.05)) {
       spawnBubble(ev.label, hit ? [hit.x, hit.y - 8] : [p.x, p.y - 10]);
     }
-    if (s.keySfx && st.voiceUntil < now && el.voice.paused && st.synthUntil < now) {
+    if (s.keySfx && el.voice.paused) {
       const gap = st.frenzy ? 0.075 : 0.032;
       if (now - st.lastSfx >= gap) {
         st.lastSfx = now;
@@ -457,8 +424,6 @@
 
   function stopAudio() {
     voiceEpoch++;
-    st.voiceUntil = st.synthUntil = -9;
-    el.headVideo.muted = true;
     el.voice.pause();
     try { el.voice.currentTime = 0; } catch { /* 尚未加载 */ }
     // audio.js 无 stop API：断开输出并关闭旧 Context，连已排期的合成声也不会在恢复时重放。
@@ -466,26 +431,6 @@
     if (sfx.ctx && sfx.ctx.state !== 'closed') sfx.ctx.close().catch(() => {});
     sfx = new Sfx();
     applySfxAudio();
-  }
-
-  // 视频头像的「动一下」：无声播一次后停回首帧。旧版视频头像（已不可再选）兼容用。
-  function playVideoOnce() {
-    if (inputStopped() || !cfg.meta || cfg.meta.headType !== 'video') return false;
-    const v = el.headVideo;
-    const epoch = voiceEpoch;
-    try {
-      v.muted = true;
-      v.currentTime = 0;
-      v.play().catch(() => {});
-      v.addEventListener('ended', () => {
-        if (epoch !== voiceEpoch) return;
-        v.pause();
-        try { v.currentTime = 0; } catch { /* 已重置 */ }
-      }, { once: true });
-      return true;
-    } catch {
-      return false;
-    }
   }
 
   function playVoice() {
@@ -514,15 +459,13 @@
     const text = typeof s.angryText === 'string' ? s.angryText.trim() : '';
     if (text) say(text, 2700);
     const src = voiceSource(s, cfg.meta);
-    if (s.headMode === 'photo' && cfg.meta.headType === 'image') {
-      // 动态头像（GIF/APNG）只在触发时播：切回动画本体，重新赋 src 让动画从头开始
+    // 动态头像（GIF/APNG）只在触发时播：切回动画本体，重新赋 src 让动画从头开始
+    if (s.headMode === 'photo') {
       el.body.dataset.anim = 'play';
       const cur = el.headImg.getAttribute('src');
       if (cur) el.headImg.src = cur;
       const vd = src === 'voice' && Number.isFinite(el.voice.duration) && el.voice.duration > 0 ? el.voice.duration : 2.7;
       st.animUntil = st.t + vd;
-    } else if (cfg.meta.headType === 'video' && s.headMode === 'photo') {
-      playVideoOnce(); // 旧版视频头像（已不可再选）：无声动画与配音/合成音同步
     }
     if (src === 'voice') playVoice();
     else sfx.angry();
@@ -737,11 +680,6 @@
     st.typing = Math.max(0, st.typing - dt * 1.6);
     st.anger = t < st.angryUntil ? Math.min(1, st.anger + dt * 10) : Math.max(0, st.anger - dt * 3);
     st.petTilt = press && press.petting ? st.petTilt : st.petTilt * Math.max(0, 1 - dt * 10);
-    if (st.voiceUntil > 0 && t > st.voiceUntil) {
-      el.headVideo.muted = true;
-      if (!el.headVideo.paused) { el.headVideo.pause(); try { el.headVideo.currentTime = 0; } catch { /* 已重置 */ } }
-      st.voiceUntil = -9;
-    }
     // 动态图片头像：触发窗口结束，回到第 0 帧快照
     if (el.body.dataset.media === 'image' && el.body.dataset.anim === 'play' && t > st.animUntil) {
       el.body.dataset.anim = 'static';
