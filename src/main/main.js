@@ -64,6 +64,7 @@ let assetsDir = '';
 let rendererDir = '';
 let userDataDir = '';
 let updater = null;
+let panelZoom = 1; // 小屏自适应：面板内容缩放系数（1 = 原大）
 
 // 单实例锁以 productName 命名：开发 / 冒烟若与打包版共用「Cyberpet」，打包版运行时这里会静默退出。
 // 在申请锁之前就把 userData 分开：打包版 = Cyberpet，开发 = Cyberpet-dev，冒烟 = 独立测试目录。
@@ -175,6 +176,29 @@ function posOf(win) {
   return { x, y };
 }
 
+// 面板小屏自适应：所在屏幕放不下 840×1070 时按可用区域等比缩小（下限 0.55），
+// 缩放由 webContents.setZoomFactor 应用；极小屏连 0.55 都放不下时内容区自然出滚动条兜底。
+function panelFitFor(pos) {
+  const wa = screen.getDisplayMatching({ ...pos, width: PANEL_SIZE.width, height: PANEL_SIZE.height }).workArea;
+  const availH = Math.max(380, wa.height - 56);
+  const availW = Math.max(480, wa.width - 40);
+  const zoom = Math.min(1, availH / PANEL_SIZE.height, availW / PANEL_SIZE.width);
+  return { zoom, width: Math.round(PANEL_SIZE.width * zoom), height: Math.round(PANEL_SIZE.height * zoom) };
+}
+
+function refitPanel() {
+  if (!panelWin || panelWin.isDestroyed()) return;
+  const fit = panelFitFor(posOf(panelWin));
+  if (Math.abs(fit.zoom - panelZoom) < 0.01) return;
+  panelZoom = fit.zoom;
+  const [x, y] = panelWin.getPosition();
+  panelWin.setResizable(true);
+  panelWin.setSize(fit.width, fit.height);
+  panelWin.setResizable(false);
+  panelWin.setPosition(x, y);
+  if (panelReady) panelWin.webContents.setZoomFactor(panelZoom);
+}
+
 function defaultPanelPos(petPos) {
   const wa = screen.getDisplayMatching({ ...petPos, ...PET_SIZE }).workArea;
   let pos = { x: petPos.x + PET_SIZE.width - PANEL_SIZE.width, y: petPos.y - PANEL_SIZE.height - 10 };
@@ -249,8 +273,11 @@ function createPetWindow() {
 function createPanelWindow() {
   const petPos = petWin.getPosition();
   const pos = isOnScreen(settings.panelPos, PANEL_SIZE) ? settings.panelPos : defaultPanelPos({ x: petPos[0], y: petPos[1] });
+  const fit = panelFitFor(pos);
+  panelZoom = fit.zoom;
   panelWin = new BrowserWindow({
-    ...PANEL_SIZE,
+    width: fit.width,
+    height: fit.height,
     x: pos.x,
     y: pos.y,
     show: false,
@@ -274,6 +301,7 @@ function createPanelWindow() {
   });
   panelWin.setAlwaysOnTop(settings.alwaysOnTop, 'floating');
   panelWin.loadFile(at(rendererDir, 'panel', 'index.html'));
+  panelWin.webContents.once('did-finish-load', () => panelWin.webContents.setZoomFactor(panelZoom));
   watchConsole(panelWin, 'panel');
   keepAlive(panelWin, 'panel');
   panelWin.once('ready-to-show', () => {
@@ -281,7 +309,7 @@ function createPanelWindow() {
     applyWindowSettings();
   });
   panelWin.on('closed', () => { panelWin = null; });
-  panelWin.on('moved', savePositions);
+  panelWin.on('moved', () => { savePositions(); refitPanel(); });
 }
 
 function trayIcon() {
@@ -650,8 +678,14 @@ function registerIpc() {
   });
   ipcMain.on('panel:banner', (e, show) => {
     if (!isFromPanel(e)) return;
-    const height = PANEL_SIZE.height + (show ? BANNER_H : 0);
-    if (panelWin.getBounds().height !== height) panelWin.setSize(PANEL_SIZE.width, height, true);
+    const height = Math.round((PANEL_SIZE.height + (show ? BANNER_H : 0)) * panelZoom);
+    if (panelWin.getBounds().height !== height) {
+      const [x, y] = panelWin.getPosition();
+      panelWin.setResizable(true);
+      panelWin.setSize(Math.round(PANEL_SIZE.width * panelZoom), height);
+      panelWin.setResizable(false);
+      panelWin.setPosition(x, y);
+    }
   });
 }
 
@@ -717,7 +751,7 @@ async function boot() {
   createTray();
   registerIpc();
   screen.on('display-removed', ensureOnScreen);
-  screen.on('display-metrics-changed', ensureOnScreen);
+  screen.on('display-metrics-changed', () => { ensureOnScreen(); refitPanel(); });
   // 防 App Nap：本 App 永远不抢焦点，系统会把进程当后台应用挂起；进程挂起时
   // 会话级全局键鼠钩子跟着停摆，全系统的鼠标键盘事件会被堵死（退出应用才恢复）。
   // prevent-app-suspension 让进程常驻不挂起，钩子才能持续放行事件。
