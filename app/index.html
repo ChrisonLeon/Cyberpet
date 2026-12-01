@@ -10,6 +10,8 @@
 <script src="model.js" defer></script>
 <script src="art.js" defer></script>
 <script src="scene.js" defer></script>
+<script src="mahjong-sample.js" defer></script>
+<script src="key-audio.js" defer></script>
 <script src="ui.js" defer></script>
 </head>
 <body>
@@ -55,7 +57,15 @@
         <h2>暴走反应</h2>
         <div class="file-row"><button type="button" id="audio">选择配音</button><span id="audio-name">未选择 · 使用默认叫声</span><button type="button" class="quiet" id="audio-clear">移除</button></div>
         <label class="field">头顶文字<input type="text" id="message" maxlength="80" placeholder="例如：今天的键盘归我！"></label>
-        <label class="row switch"><span>静音</span><input type="checkbox" id="muted"></label>
+      </div>
+      <div class="card">
+        <h2>声音</h2>
+        <label class="row">键盘轴体<select id="keySound">
+          <option value="mahjong">麻将音</option><option value="blue">青轴</option>
+          <option value="mokugyo">木鱼</option><option value="catpaw">奶猫爪</option>
+        </select></label>
+        <label class="range">键盘音量 <output id="keyVolume-out"></output><input type="range" id="keyVolume" min="0" max="100"></label>
+        <div class="row"><label class="check"><input type="checkbox" id="muted">静音</label><button type="button" class="quiet" id="preview-key-sound">试听轴体</button></div>
       </div>
       <div class="card">
         <h2>隐私与系统</h2>
@@ -94,6 +104,7 @@
         </div>
         <p class="hint" id="stats-notice">首次启动自动发送匿名安装编号、平台和版本至 wechat.chrison.cn。</p>
         <p class="hint" id="stats-result" aria-live="polite" hidden></p>
+        <div class="system-buttons"><button type="button" id="retry-stats" hidden>重试安装统计</button></div>
       </section>
     </section>
   </div>

@@ -50,7 +50,7 @@ public final class MainActivity extends Activity implements PetWeb.Host {
         });
         setContentView(root);
         PetState.attach(web);
-        InstallStats.record(this);
+        InstallStats.record(this,false);
     }
     @Override public void onDestroy() {
         if (web!=null) {
@@ -82,6 +82,7 @@ public final class MainActivity extends Activity implements PetWeb.Host {
                     web.event(PetState.json("type","notice","text","当前设备没有可打开抖音链接的应用。"));
                 }
             }
+            case "retryStats" -> InstallStats.record(this,true);
             case "checkUpdate" -> updates.check();
             case "downloadUpdate" -> updates.open();
             case "imeSettings" -> startActivity(new Intent(Settings.ACTION_INPUT_METHOD_SETTINGS));

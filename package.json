@@ -1,7 +1,7 @@
 {
   "name": "cyberpet",
   "productName": "Cyberpet",
-  "version": "3.0.0",
+  "version": "3.0.2",
   "private": true,
   "description": "A desktop companion that plays along at your desk.",
   "main": "desktop/main.cjs",

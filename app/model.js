@@ -17,7 +17,7 @@
   const equipment=settings=>sets[settings.gear==='match'?settings.pet:settings.gear];
   const douyin='https://v.douyin.com/TynhJBIGu9k/';
   const bodyOutline=4;
-  const defaults = {pet:'black', gear:'match', scale:100, orientation:'reverse', headScale:100, avatarOutline:bodyOutline, headLocked:true, headX:0, headY:0, accessory:'none', avatar:null, audio:null, message:'', muted:false, privacy:false};
+  const defaults = {pet:'black', gear:'match', scale:100, orientation:'reverse', headScale:100, avatarOutline:bodyOutline, headLocked:true, headX:0, headY:0, accessory:'none', avatar:null, audio:null, message:'', keySound:'mahjong', keyVolume:45, muted:false, privacy:false};
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
   const mediaName = /^[a-f0-9-]{36}\.(png|apng|gif|webp|jpg|jpeg|avif|mp3|wav|ogg|m4a|aac|flac|opus)$/;
   function normalize(source = {}) {
@@ -26,6 +26,8 @@
       if (!Object.hasOwn(defaults, key)) continue;
       if (key === 'pet' && Object.hasOwn(pets, value)) settings.pet = value;
       if (key === 'gear' && (value==='match' || Object.hasOwn(sets,value))) settings.gear=value;
+      if (key === 'keySound' && ['mahjong','blue','mokugyo','catpaw'].includes(value)) settings[key] = value;
+      if (key === 'keyVolume' && Number.isFinite(value)) settings[key] = clamp(value,0,100);
       if (key === 'orientation' && ['reverse','forward'].includes(value)) settings.orientation = value;
       if (key === 'accessory' && ['none','bell','collar','bow'].includes(value)) settings.accessory = value;
       if (['headLocked','muted','privacy'].includes(key) && typeof value === 'boolean') settings[key] = value;

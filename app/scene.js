@@ -159,6 +159,7 @@
     strike(key,t,label) {
       this.hits.delete(key.code);
       this.hits.set(key.code,{key,t});
+      this.options.keyAudio(key.code);
       if (label) {
         this.bubbles.push({key,t});
         if (this.bubbles.length>22) this.bubbles.shift();
@@ -334,7 +335,6 @@
       ctx.lineCap='round';
       ctx.lineJoin='round';
       if (this.mode!=='idle' && t>=this.until) {
-        if (this.mode==='rage') this.options.stopAudio();
         this.mode='idle';
       }
       if (this.mode==='rage' && t>=this.nextBeat && !this.private) {

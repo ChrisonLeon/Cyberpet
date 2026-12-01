@@ -27,6 +27,7 @@
   let enabled=false;
   let permissions;
   let stats='new';
+  let statsProblem='';
   let version='';
   let installed=false;
   let update={state:'idle'};
@@ -35,6 +36,7 @@
   let privacyReason='';
   let lastExternalReason='';
   let context;
+  let keyboardSound;
   let voice;
   let activeVoice;
   let previewElement;
@@ -48,11 +50,12 @@
     scene.setPrivacy(config.privacy,'manual');
     scene.setPrivacy(sensitive(document.activeElement),'localProtected');
     scene.setPrivacy(externalPrivacy && (overlay || !document.hasFocus()),'protected');
+    keyboardSound?.setVolume(config.muted||scene.private?0:config.keyVolume);
   }
 
   const scene=new CyberScene.Scene($('pet'),{
     settings:()=>config,overlay,
-    playAudio,stopAudio,
+    playAudio,stopAudio,keyAudio,
     badAvatar:()=>note('无法读取该头像，请选择其他图片。'),
     moveHead:(x,y,save)=>{
       config=normalize({...config,headX:x,headY:y});
@@ -73,19 +76,34 @@
 
   function unlockAudio() {
     audioUnlock=true;
-    if (!context) context=new AudioContext();
+    if (!context) {
+      context=new AudioContext();
+      keyboardSound=new CyberKeyAudio.KeyboardSound(context);
+    }
     if (context.state==='suspended') void context.resume().catch(()=>{});
+  }
+
+  function keyAudio(code) {
+    if (config.muted||scene.private||config.keyVolume===0) return;
+    if (!context) unlockAudio();
+    keyboardSound.play(config.keySound,config.keyVolume,code);
   }
 
   function playAudio() {
     if (config.muted) return;
-    stopAudio();
     if (voice) {
-      activeVoice=voice;
-      voice.currentTime=0;
-      voice.play().catch(()=>note('请先与桌宠窗口交互一次以启用声音。'));
+      if (activeVoice===voice) return;
+      const playing=voice;
+      activeVoice=playing;
+      playing.currentTime=0;
+      playing.play().catch(error=>{
+        if (activeVoice!==playing) return;
+        activeVoice=null;
+        if (error.name!=='AbortError') note('无法开始播放配音，请检查格式或先点击桌宠窗口。');
+      });
       return;
     }
+    stopAudio();
     if (!context && !audioUnlock && !desktop && !android) return;
     if (!context) unlockAudio();
     const start=context.currentTime+.018;
@@ -129,11 +147,12 @@
     $('pet-name').textContent=p.name;
     $('theme').textContent=equipment(config).name;
     for (const control of $('animals').children) control.setAttribute('aria-pressed',String(control.dataset.pet===config.pet));
-    for (const id of ['scale','headScale','avatarOutline','gear','orientation','accessory','message']) {
+    for (const id of ['scale','headScale','avatarOutline','gear','orientation','accessory','message','keySound','keyVolume']) {
       if ($(id).value!==String(config[id])) $(id).value=config[id];
     }
     for (const id of ['headLocked','privacy','muted']) $(id).checked=config[id];
-    for (const id of ['scale','headScale']) $(id+'-out').value=config[id]+'%';
+    for (const id of ['scale','headScale','keyVolume']) $(id+'-out').value=config[id]+'%';
+    $('preview-key-sound').disabled=config.muted||config.privacy||config.keyVolume===0;
     for (const kind of ['audio','avatar']) {
       const media=config[kind];
       $(kind+'-name').textContent=media?.name??(kind==='avatar'?'默认头像':'未选择 · 使用默认叫声');
@@ -211,9 +230,14 @@
       failed:'本次安装统计发送失败。'
     };
     $('stats-notice').hidden=previewOnly;
-    const label=labels[stats];
+    const problems={timeout:'连接超时',network:'无法连接统计服务器',interrupted:'上次请求中断',local:'无法保存本机统计状态',
+      401:'接口要求认证（HTTP 401）',403:'服务器拒绝请求（HTTP 403）',404:'找不到统计接口（HTTP 404）',
+      503:'统计服务暂不可用（HTTP 503）',200:'统计接口返回了非预期响应（HTTP 200）'};
+    const detail=problems[statsProblem]??(Number.isInteger(statsProblem)?'服务器返回 HTTP '+statsProblem:'');
+    const label=stats==='failed'&&detail?labels.failed+' '+detail+'。':labels[stats];
     $('stats-result').hidden=!label;
     $('stats-result').textContent=label??'';
+    $('retry-stats').hidden=previewOnly||stats!=='failed';
   }
 
   function apply(settings) {
@@ -223,7 +247,15 @@
     if (config.audio?.id!==previous.audio?.id) {
       stopAudio();
       voice=config.audio?new Audio(host.asset(config.audio.id)):null;
-      if (voice) voice.addEventListener('error',()=>note('无法播放该音频，请选择其他音频文件。'),{once:true});
+      if (voice) {
+        const audio=voice;
+        audio.preload='metadata';
+        audio.addEventListener('ended',()=>{if (activeVoice===audio) activeVoice=null;});
+        audio.addEventListener('error',()=>{
+          if (activeVoice===audio) activeVoice=null;
+          if (voice===audio) note('无法播放该音频，请选择其他音频文件。');
+        },{once:true});
+      }
     }
     if (config.muted) stopAudio();
     updatePrivacy();
@@ -240,7 +272,7 @@
     switch (event.type) {
       case 'settings': apply(event.settings); break;
       case 'system': mode=event.mode;floating=event.floating;enabled=Boolean(event.enabled);permissions=event.permissions;drawSystem();break;
-      case 'stats': stats=event.state;drawStats();break;
+      case 'stats': stats=event.state;statsProblem=event.problem??'';drawStats();break;
       case 'update': update=event.update;drawUpdate();break;
       case 'inputCheck': $('input-check-result').hidden=false;$('input-check-result').textContent=event.text;break;
       case 'privacy': externalPrivacy=event.active;privacyReason=event.reason??'';lastExternalReason=event.lastExternalReason??'';updatePrivacy();drawSystem();break;
@@ -269,11 +301,11 @@
     option.textContent=sets[id].name+' · '+p.name;
     $('gear').append(option);
   }
-  for (const id of ['scale','headScale','avatarOutline']) {
+  for (const id of ['scale','headScale','avatarOutline','keyVolume']) {
     $(id).addEventListener('input',()=>apply({...config,[id]:Number($(id).value)}));
     $(id).addEventListener('change',()=>commit({[id]:Number($(id).value)}));
   }
-  for (const id of ['gear','orientation','accessory','message']) $(id).addEventListener('change',()=>commit({[id]:$(id).value}));
+  for (const id of ['gear','orientation','accessory','message','keySound']) $(id).addEventListener('change',()=>commit({[id]:$(id).value}));
   for (const id of ['headLocked','privacy','muted']) $(id).addEventListener('change',()=>commit({[id]:$(id).checked}));
   for (const id of ['avatar','audio']) {
     $(id).disabled=previewOnly;
@@ -284,11 +316,12 @@
     $(id+'-clear').addEventListener('click',()=>commit({[id]:null}));
   }
   $('head-reset').addEventListener('click',()=>commit({headX:0,headY:0}));
+  $('preview-key-sound').addEventListener('click',()=>keyAudio('KeyA'));
   $('rage').addEventListener('click',()=>scene.rage());
   $('petting').addEventListener('click',()=>scene.pet());
   for (const [id,action] of Object.entries({overlay:'overlay','pet-menu':'panel',quit:'quit','global-access':'global','mac-input':'macInput',
     'mac-accessibility':'macAccessibility','find-installed-app':'showCurrentApp','retry-global':'retryGlobal','ime-settings':'imeSettings','ime-picker':'imePicker',
-    'check-update':'checkUpdate','download-update':'downloadUpdate'})) {
+    'check-update':'checkUpdate','download-update':'downloadUpdate','retry-stats':'retryStats'})) {
     $(id).addEventListener('click',()=>host.action(action));
   }
 
@@ -344,6 +377,7 @@
     enabled=Boolean(state.enabled);
     permissions=state.permissions;
     stats=state.stats??stats;
+    statsProblem=state.statsProblem??'';
     version=state.version??version;
     installed=state.installed===true;
     update=state.update??update;

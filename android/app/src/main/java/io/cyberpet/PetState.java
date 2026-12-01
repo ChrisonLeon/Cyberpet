@@ -21,7 +21,7 @@ final class PetState {
     static volatile PetOverlay overlay;
     static final Pattern ASSET = Pattern.compile("[a-f0-9-]{36}\\.(png|apng|gif|webp|jpg|jpeg|avif|mp3|wav|ogg|m4a|aac|flac|opus)");
     private static final Set<String> SETTINGS = set("pet","gear","scale","orientation","headScale","avatarOutline","headLocked","headX","headY",
-        "accessory","avatar","audio","message","muted","privacy");
+        "accessory","avatar","audio","message","keySound","keyVolume","muted","privacy");
     private static final Set<String> PETS = set("black","white","orange","calico","guinea");
     private static final String[] HEAD_FIELDS = {"avatar","headScale","avatarOutline","headLocked","headX","headY"};
     static final Set<String> IMAGES = set("png","apng","gif","webp","jpg","jpeg","avif");
@@ -114,7 +114,7 @@ final class PetState {
     }
     private static String mode() { return access==Focus.UNAVAILABLE?"android":"androidGlobal"; }
     static JSONObject snapshot(Context context) {
-        return json("settings",settings(context),"mode",mode(),"floating",overlay!=null,"privacy",hidden(),"stats",InstallStats.state(context),"version",UpdateCheck.version(context));
+        return json("settings",settings(context),"mode",mode(),"floating",overlay!=null,"privacy",hidden(),"stats",InstallStats.state(context),"statsProblem",InstallStats.failure(context),"version",UpdateCheck.version(context));
     }
     static void attach(PetWeb view) { if (!views.contains(view)) views.add(view); }
     static void detach(PetWeb view) { views.remove(view); }

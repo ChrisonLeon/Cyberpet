@@ -31,8 +31,8 @@ assert.equal(normalize({gear:'unrecognized'}).gear,'match');
 
 async function checkInstallStats() {
   const {registerInstall}=require('../desktop/install-stats.cjs');
-  let state='new', requests=0;
-  const options={read:()=>state,save:value=>{state=value;},platform:'macos',version:'3.0.0',
+  let state='new', requests=0, id, failure;
+  const options={read:()=>state,save:(value,nextId,problem)=>{state=value;id=nextId;failure=problem;},platform:'macos',version:'3.0.2',
     request:async(url,init)=>{
       requests++;
       assert.equal(state,'attempted');
@@ -56,8 +56,40 @@ async function checkInstallStats() {
   await registerInstall({...options,request:async()=>{throw Error('offline');}});
   await registerInstall(options);
   assert.equal(state,'failed');
+  assert.equal(failure,'network');
   assert.equal(requests,1);
+  const retryId=id;
+  await registerInstall({...options,id,retry:true,request:async(_,init)=>{
+    assert.equal(JSON.parse(init.body).installationId,retryId);
+    return {status:503};
+  }});
+  assert.equal(failure,503);
+  await registerInstall({...options,id,retry:true});
+  assert.equal(id,retryId);
+  assert.equal(state,'sent');
+  assert.equal(failure,'');
+  await registerInstall({...options,id,retry:true});
+  assert.equal(requests,2);
 }
+function checkSounds() {
+  const {waveform}=require('../app/key-audio.js');
+  const reference=require('../app/mahjong-sample.js');
+  const pcm=Buffer.from(reference.pcm,'base64');
+  const mahjong=waveform('mahjong',reference.sampleRate);
+  assert.equal(mahjong.length,pcm.length/2);
+  for (let i=0;i<mahjong.length;i++) assert.equal(mahjong[i],pcm.readInt16LE(i*2)/32768);
+  assert.equal(normalize().keySound,'mahjong');
+  assert.equal(normalize({keyVolume:-1}).keyVolume,0);
+  assert.equal(normalize({keyVolume:120}).keyVolume,100);
+  assert.equal(normalize({keySound:'other'}).keySound,'mahjong');
+  const samples=['mahjong','blue','mokugyo','catpaw'].map(profile=>waveform(profile,48000));
+  assert.equal(new Set(samples.map(sample=>sample.length)).size,4);
+  for (const sample of samples) {
+    assert.ok(Math.max(...sample.map(Math.abs))>.2);
+    assert.ok(Math.max(...sample.map(Math.abs))<.6);
+  }
+}
+checkSounds();
 function checkVersions() {
   const {selectUpdate}=require('../desktop/updates.cjs');
   const file='Cyberpet-3.10.0-macos-arm64.dmg';

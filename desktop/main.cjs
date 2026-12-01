@@ -1,5 +1,5 @@
 'use strict';
-const {app,BrowserWindow,Menu,Tray,nativeImage,dialog,ipcMain,protocol,screen,session,shell}=require('electron');
+const {app,BrowserWindow,Menu,Tray,nativeImage,dialog,ipcMain,protocol,screen,session,shell,net}=require('electron');
 const fs=require('node:fs');
 const fsp=require('node:fs/promises');
 const path=require('node:path');
@@ -8,7 +8,7 @@ const {spawn}=require('node:child_process');
 const {createInterface}=require('node:readline');
 const {pathToFileURL}=require('node:url');
 const {pets,normalize,headSettings,mediaName,lookup,clamp,douyin}=require('../app/model.js');
-const {registerInstall}=require('./install-stats.cjs');
+const {registerInstall,statsFailure}=require('./install-stats.cjs');
 const {checkUpdate}=require('./updates.cjs');
 
 protocol.registerSchemesAsPrivileged([{scheme:'cyberpet',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
@@ -34,6 +34,8 @@ let settings=normalize();
 const heads=Object.create(null);
 let enabled=!wayland;
 let stats='new';
+let statsId;
+let statsProblem='';
 let update={state:'idle'};
 let inputCheck;
 let saveFile;
@@ -44,7 +46,7 @@ let movingRemainder={x:0,y:0};
 const page=path.join(__dirname,'..','app','index.html');
 const preload=path.join(__dirname,'preload.cjs');
 
-function getState() { return {settings,mode,floating:Boolean(pet?.isVisible()),privacy,privacyReason,lastExternalReason,enabled,permissions,stats,installed:app.isPackaged,version:app.getVersion(),update:{...update,url:undefined}}; }
+function getState() { return {settings,mode,floating:Boolean(pet?.isVisible()),privacy,privacyReason,lastExternalReason,enabled,permissions,stats,statsProblem,installed:app.isPackaged,version:app.getVersion(),update:{...update,url:undefined}}; }
 function send(win,event) { if (win&&!win.isDestroyed()) win.webContents.send('event',event); }
 function broadcast(event) { send(panel,event);send(pet,event); }
 function status() {
@@ -84,7 +86,7 @@ function setPrivacy(active,reason='') {
 
 function save() {
   const temp=saveFile+'.tmp';
-  fs.writeFileSync(temp,JSON.stringify({settings,heads,globalInput:enabled,position,stats}),{mode:0o600});
+  fs.writeFileSync(temp,JSON.stringify({settings,heads,globalInput:enabled,position,stats,statsId,statsProblem}),{mode:0o600});
   fs.renameSync(temp,saveFile);
 }
 function settingsChanged(previousScale=settings.scale) {
@@ -277,6 +279,23 @@ async function removeUnused(asset) {
   if (file) await fsp.unlink(file).catch(()=>{});
 }
 
+function sendInstallStats(retry=false) {
+  const platform={darwin:'macos',win32:'windows',linux:'linux'}[process.platform];
+  void registerInstall({platform,version:app.getVersion(),id:statsId,retry,request:(url,init)=>net.fetch(url,init),
+    read:()=>stats,save:(next,id,problem)=>{
+      stats=next;
+      statsId=id;
+      statsProblem=problem;
+      save();
+      if (!quitting) broadcast({type:'stats',state:stats,problem:statsProblem});
+    }}).catch(error=>{
+      console.error('Could not save install statistics status:',error.message);
+      stats='failed';
+      statsProblem='local';
+      if (!quitting) broadcast({type:'stats',state:stats,problem:statsProblem});
+    });
+}
+
 if (!app.requestSingleInstanceLock()) app.quit();
 else {
   app.on('second-instance',createPanel);
@@ -303,7 +322,10 @@ else {
       for (const id of Object.keys(pets)) if (previous.heads?.[id]) heads[id]=headSettings(previous.heads[id]);
       heads[settings.pet]=headSettings(settings);
       if (typeof previous.globalInput==='boolean') enabled=previous.globalInput&&!wayland;
-      if (['attempted','skipped','sent','failed'].includes(previous.stats)) stats=previous.stats;
+      if (['skipped','sent','failed'].includes(previous.stats)) stats=previous.stats;
+      statsId=previous.statsId;
+      statsProblem=statsFailure(previous.statsProblem);
+      if (previous.stats==='attempted') {stats='failed';statsProblem='interrupted';}
       if (Number.isFinite(previous.position?.x)&&Number.isFinite(previous.position?.y)) position=previous.position;
     } catch {}
     protocol.handle('cyberpet',async request=>{
@@ -383,6 +405,7 @@ else {
         shell.showItemInFolder(path.resolve(process.resourcesPath,'../..'));
       }
       if (action==='checkUpdate') void findUpdate();
+      if (action==='retryStats') sendInstallStats(true);
       if (action==='downloadUpdate'&&update.state==='available'&&update.url) {
         void shell.openExternal(update.url).catch(()=>send(panel,{type:'update',update:{state:'downloadError',version:update.version,direct:update.direct}}));
       }
@@ -391,12 +414,7 @@ else {
     createTray();
     createPanel();
     if (enabled&&!wayland) startHelper();
-    const platform={darwin:'macos',win32:'windows',linux:'linux'}[process.platform];
-    void registerInstall({platform,version:app.getVersion(),read:()=>stats,save:next=>{
-      stats=next;
-      save();
-      if (!quitting) broadcast({type:'stats',state:stats});
-    }}).catch(error=>console.error('Could not save install statistics status:',error.message));
+    sendInstallStats();
     screen.on('display-metrics-changed',positionPet);
     screen.on('display-removed',positionPet);
   });

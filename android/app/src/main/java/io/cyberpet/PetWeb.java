@@ -24,7 +24,7 @@ final class PetWeb extends WebView {
     }
 
     private static final String DOMAIN = "cyberpet.local";
-    private static final Set<String> STATIC = PetState.set("index.html","style.css","model.js","art.js","scene.js","ui.js","assets/wechat-pay.jpg","assets/alipay.jpg");
+    private static final Set<String> STATIC = PetState.set("index.html","style.css","model.js","art.js","scene.js","mahjong-sample.js","key-audio.js","ui.js","assets/wechat-pay.jpg","assets/alipay.jpg");
 
     @SuppressLint({"SetJavaScriptEnabled","AddJavascriptInterface"})
     PetWeb(Context context, Host host, boolean overlay) {
