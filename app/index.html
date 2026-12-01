@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' cyberpet: blob:; media-src 'self' cyberpet: blob:; connect-src 'self' cyberpet:; base-uri 'none'; form-action 'none'">
+<title>Cyberpet</title>
+<link rel="stylesheet" href="style.css">
+<script src="model.js" defer></script>
+<script src="art.js" defer></script>
+<script src="scene.js" defer></script>
+<script src="ui.js" defer></script>
+</head>
+<body>
+<main id="panel" hidden>
+  <header class="top">
+    <div class="brand"><div class="mark" aria-hidden="true">✦</div><div><h1>Cyberpet</h1><p>桌宠工作台</p></div></div>
+    <div class="top-actions">
+      <div class="status" id="status"><span></span><strong id="status-text">正在启动</strong></div>
+      <button type="button" class="quiet exit" id="quit" title="完全退出 Cyberpet">退出</button>
+    </div>
+  </header>
+  <div class="workspace">
+    <section class="preview" aria-label="桌宠预览">
+      <div class="preview-header"><div><p class="kicker">桌面预览</p><h2 id="pet-name"></h2></div><span class="theme" id="theme"></span></div>
+      <div class="stage" id="stage">
+        <canvas id="pet" aria-label="桌宠动画"></canvas>
+        <button class="floating" id="pet-menu" type="button" title="打开控制面板" aria-label="打开控制面板">⚙</button>
+      </div>
+      <div class="preview-actions">
+        <button type="button" class="primary" id="overlay">显示桌宠</button>
+        <button type="button" id="rage">试试暴走</button>
+        <button type="button" id="petting">摸摸它</button>
+      </div>
+      <p class="hint" id="platform-hint"></p>
+      <p class="hint" id="scene-hint">轻点脑袋会触发暴走，按住轻抚能让它开心。</p>
+    </section>
+    <section class="controls" aria-label="桌宠设置">
+      <div class="card">
+        <h2>选择伙伴</h2><div id="animals" class="animals"></div>
+        <label class="range">整体大小 <output id="scale-out"></output><input type="range" id="scale" min="55" max="150"></label>
+        <label class="row">键鼠套装<select id="gear"><option value="match">跟随动物</option></select></label>
+        <label class="row">键鼠方向<select id="orientation"><option value="reverse">反向 · 面对面</option><option value="forward">正向 · 同一侧</option></select></label>
+      </div>
+      <div class="card">
+        <h2>头像与配饰</h2>
+        <div class="file-row"><button type="button" id="avatar">选择头像</button><span id="avatar-name">默认头像</span><button type="button" class="quiet" id="avatar-clear">移除</button></div>
+        <label class="range" id="avatar-outline-row" hidden>头像描边 <output id="avatarOutline-out"></output><input type="range" id="avatarOutline" min="0" max="12" step="0.5"></label>
+        <label class="range">脑袋大小 <output id="headScale-out"></output><input type="range" id="headScale" min="55" max="160"></label>
+        <div class="row"><label class="check"><input type="checkbox" id="headLocked">锁定脑袋位置</label><button type="button" class="quiet" id="head-reset">重置位置</button></div>
+        <label class="row">脖子配饰<select id="accessory"><option value="none">无</option><option value="bell">铃铛</option><option value="collar">项圈</option><option value="bow">蝴蝶结</option></select></label>
+      </div>
+      <div class="card">
+        <h2>暴走反应</h2>
+        <div class="file-row"><button type="button" id="audio">选择配音</button><span id="audio-name">未选择 · 使用默认叫声</span><button type="button" class="quiet" id="audio-clear">移除</button></div>
+        <label class="field">头顶文字<input type="text" id="message" maxlength="80" placeholder="例如：今天的键盘归我！"></label>
+        <label class="row switch"><span>静音</span><input type="checkbox" id="muted"></label>
+      </div>
+      <div class="card">
+        <h2>隐私与系统</h2>
+        <label class="row switch"><span>手动隐私模式</span><input type="checkbox" id="privacy"></label>
+        <p class="hint">密码框和状态未知时暂停外部键盘反馈。</p>
+        <p class="hint" id="input-diagnostic" hidden></p>
+        <p class="hint" id="input-check-result" aria-live="polite" hidden></p>
+        <div class="system-buttons">
+          <button type="button" id="global-access">开启系统键鼠联动</button>
+          <button type="button" id="mac-input" hidden>授权输入监控</button>
+          <button type="button" id="mac-accessibility" hidden>授权辅助功能</button>
+          <button type="button" id="find-installed-app" hidden>在访达中定位当前应用</button>
+          <button type="button" id="retry-global" hidden>重新检测全局监听</button>
+          <button type="button" id="ime-settings">启用输入法</button>
+          <button type="button" id="ime-picker">切换输入法</button>
+        </div>
+      </div>
+      <section class="card" aria-labelledby="updates-title">
+        <h2 id="updates-title">软件更新</h2>
+        <p class="hint" id="update-version"></p>
+        <div class="system-buttons">
+          <button type="button" id="check-update">检查更新</button>
+          <button type="button" class="primary" id="download-update" hidden>下载新版</button>
+        </div>
+        <p class="hint" id="update-result" aria-live="polite" hidden></p>
+      </section>
+      <p class="notice" id="notice" role="status"></p>
+      <section class="card author" aria-labelledby="author-title">
+        <h2 id="author-title">关于作者</h2>
+        <div class="author-profile"><div><strong>目的地</strong><p class="hint">抖音号 Destination_L</p></div>
+          <a id="douyin" href="https://v.douyin.com/TynhJBIGu9k/">打开抖音 ↗</a></div>
+        <p class="support-copy">Cyberpet 是我为爱发电的小项目。喜欢它的话，可以请我喝杯咖啡，支持后续维护。</p>
+        <div class="contributions">
+          <button type="button" class="qr-button" data-qr="wechat"><img src="assets/wechat-pay.jpg" alt="" loading="lazy"><span>微信赞赏 · 放大</span></button>
+          <button type="button" class="qr-button" data-qr="alipay"><img src="assets/alipay.jpg" alt="" loading="lazy"><span>支付宝赞赏 · 放大</span></button>
+        </div>
+        <p class="hint" id="stats-notice">首次启动自动发送匿名安装编号、平台和版本至 wechat.chrison.cn。</p>
+        <p class="hint" id="stats-result" aria-live="polite" hidden></p>
+      </section>
+    </section>
+  </div>
+  <dialog id="qr-dialog" class="qr-dialog" aria-labelledby="qr-title">
+    <div class="row"><h2 id="qr-title"></h2><button type="button" class="quiet" id="qr-close" autofocus>关闭</button></div>
+    <img id="qr-image" alt="">
+  </dialog>
+</main>
+</body>
+</html>

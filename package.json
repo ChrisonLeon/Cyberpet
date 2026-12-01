@@ -1,133 +1,63 @@
 {
-  "name": "bxc-desktop-pet",
+  "name": "cyberpet",
   "productName": "Cyberpet",
-  "version": "2.9.0",
-  "description": "Cyberpet · 头身分离桌宠（Windows / macOS）",
-  "main": "src/main/main.js",
+  "version": "3.0.0",
   "private": true,
-  "license": "UNLICENSED",
-  "author": "ChrisonLeon",
+  "description": "A desktop companion that plays along at your desk.",
+  "main": "desktop/main.cjs",
   "scripts": {
-    "start": "electron .",
-    "icons": "electron tools/gen-icons.js",
-    "selftest": "BXC_PET_SELFTEST=.selftest electron .",
-    "build:privacy": "bash tools/build-privacy.sh",
-    "dist:mac": "electron-builder --mac",
-    "dist:win": "electron-builder --win",
-    "dist:all": "electron-builder --mac --win",
-    "dist:dir": "electron-builder --dir",
-    "test": "node --test",
-    "smoke": "BXC_PET_SELFTEST=.smoke electron .",
-    "smoke:win": "BXC_PET_SELFTEST=.smoke-win BXC_PET_PLATFORM=win32 electron ."
+    "start": "node scripts/build-native.cjs && electron .",
+    "native": "node scripts/build-native.cjs",
+    "dist": "npm run native && electron-builder",
+    "check": "node scripts/check.cjs"
   },
   "devDependencies": {
-    "electron": "^45.5.0",
-    "electron-builder": "^26.18.0"
-  },
-  "dependencies": {
-    "uiohook-napi": "^1.5.5"
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
   },
   "build": {
-    "appId": "top.baixiaochun.pet",
-    "productName": "Cyberpet",
-    "copyright": "Copyright © 2026 ChrisonLeon",
-    "artifactName": "Cyberpet-${version}-${os}-${arch}.${ext}",
-    "directories": {
-      "output": "dist",
-      "buildResources": "build"
-    },
+    "appId": "io.cyberpet.desktop",
     "files": [
-      "src/**/*",
-      "assets/**/*",
-      "package.json",
-      "!**/node_modules/uiohook-napi/build/**"
+      "app/**/*",
+      "desktop/*.cjs",
+      "package.json"
     ],
-    "asarUnpack": [
-      "**/node_modules/uiohook-napi/**"
-    ],
-    "afterPack": "tools/after-pack.js",
     "extraResources": [
       {
-        "from": "native/bin",
-        "to": "helpers"
+        "from": "desktop/generated",
+        "to": "native",
+        "filter": [
+          "cyberpet-input.node",
+          "cyberpet-input.py",
+          "Cyberpet.Input.exe",
+          "*.dll"
+        ]
       }
     ],
-    "npmRebuild": false,
     "mac": {
-      "category": "public.app-category.entertainment",
-      "icon": "assets/icon.png",
-      "identity": null,
       "target": [
-        {
-          "target": "dmg",
-          "arch": [
-            "arm64",
-            "x64"
-          ]
-        },
-        {
-          "target": "zip",
-          "arch": [
-            "arm64",
-            "x64"
-          ]
-        }
-      ]
-    },
-    "dmg": {
-      "title": "Cyberpet ${version}",
-      "contents": [
-        {
-          "x": 140,
-          "y": 180,
-          "type": "file"
-        },
-        {
-          "x": 400,
-          "y": 180,
-          "type": "link",
-          "path": "/Applications"
-        }
-      ]
+        "zip",
+        "dmg"
+      ],
+      "category": "public.app-category.entertainment",
+      "identity": "-",
+      "minimumSystemVersion": "13.0",
+      "hardenedRuntime": false,
+      "artifactName": "Cyberpet-${version}-macos-${arch}.${ext}"
     },
     "win": {
-      "icon": "assets/icon.png",
-      "executableName": "Cyberpet",
       "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "zip",
-          "arch": [
-            "x64"
-          ]
-        }
-      ]
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true,
-      "createDesktopShortcut": true,
-      "createStartMenuShortcut": true,
-      "shortcutName": "Cyberpet",
-      "installerLanguages": [
-        "zh_CN"
+        "nsis"
       ],
-      "language": "1052",
-      "artifactName": "${productName}-${version}-setup.${ext}"
+      "artifactName": "Cyberpet-${version}-windows-${arch}.${ext}"
     },
-    "portable": {
-      "artifactName": "${productName}-${version}-portable.${ext}"
+    "linux": {
+      "target": [
+        "AppImage",
+        "tar.gz"
+      ],
+      "category": "Utility",
+      "artifactName": "Cyberpet-${version}-linux-${arch}.${ext}"
     }
   }
 }

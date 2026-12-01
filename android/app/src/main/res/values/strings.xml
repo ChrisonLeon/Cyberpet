@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">Cyberpet</string>
+    <string name="keyboard_name">Cyberpet 键盘</string>
+    <string name="accessibility_name">Cyberpet 键鼠联动</string>
+    <string name="accessibility_description">根据当前焦点是否为密码框启用隐私动画，并让桌宠响应外接键盘。不会读取输入框文本、记录按键或修改系统键盘行为。</string>
+</resources>

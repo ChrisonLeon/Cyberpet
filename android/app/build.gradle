@@ -1,0 +1,19 @@
+plugins {
+    id 'com.android.application' version '8.9.3'
+}
+android {
+    namespace 'io.cyberpet'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'io.cyberpet'
+        minSdk 26
+        targetSdk 35
+        versionCode 5
+        versionName '3.0.0'
+    }
+    sourceSets.main.assets.srcDirs = ['../../app']
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
