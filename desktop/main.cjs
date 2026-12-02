@@ -165,18 +165,33 @@ function stopHelper() {
   setPrivacy(false);
   if (!quitting) status();
 }
+function sendInput(recipient,event,local=false) {
+  if (event?.type==='key'&&lookup(event.code)) {
+    send(recipient,{type:'key',code:event.code,local});
+  }
+  if (event?.type==='move'&&Number.isFinite(event.dx)&&Number.isFinite(event.dy)) {
+    send(recipient,{type:'move',dx:clamp(event.dx,-200,200),dy:clamp(event.dy,-200,200),local});
+  }
+  if (event?.type==='button'&&['left','right','wheel'].includes(event.name)) {
+    send(recipient,{type:'button',name:event.name,active:event.active===true,local});
+  }
+}
+function cursorInside(win) {
+  if (!win) return false;
+  const {x,y}=screen.getCursorScreenPoint();
+  const bounds=win.getContentBounds();
+  return x>=bounds.x&&x<bounds.x+bounds.width&&y>=bounds.y&&y<bounds.y+bounds.height;
+}
 function inputEvent(event) {
-  if (event.type==='privacy') {setPrivacy(event.active!==false,event.reason??'');return;}
+  if (event.type==='privacy') {setPrivacy(event.active===true,event.reason??'');return;}
+  if (settings.privacy) return;
+  const focused=panel?.isFocused()?panel:pet?.isFocused()?pet:null;
   const recipient=pet?.isVisible()?pet:panel?.isVisible()?panel:null;
-  if (event.type==='key'&&mode==='global'&&!privacy&&!settings.privacy&&lookup(event.code)) {
-    send(recipient,{type:'key',code:event.code});
-  }
-  if (mode!=='global'&&mode!=='mouse') return;
-  if (event.type==='move'&&Number.isFinite(event.dx)&&Number.isFinite(event.dy)) {
-    send(recipient,{type:'move',dx:clamp(event.dx,-200,200),dy:clamp(event.dy,-200,200)});
-  }
-  if (event.type==='button'&&['left','right','wheel'].includes(event.name)) {
-    send(recipient,{type:'button',name:event.name,active:event.active===true});
+  if (!recipient) return;
+  if (event.type==='key') {
+    if (mode==='global'&&!privacy&&!focused) sendInput(recipient,event);
+  } else if ((mode==='global'||mode==='mouse')&&!cursorInside(focused)) {
+    sendInput(recipient,event);
   }
 }
 function setInputMode(next) {
@@ -210,15 +225,15 @@ async function findUpdate() {
 function startHelper() {
   if (wayland||helper) return;
   setInputMode('starting');
-  setPrivacy(true);
+  setPrivacy(false);
   if (process.platform==='darwin') {
     try {
       macInput??=require(nativeResource('cyberpet-input.node'));
       macInput.start(event=>{
         if (!enabled||quitting) return;
         if (event.type==='permissions') {
-          const {input,accessibility,mouse,keyboard,keyboardSource}=event;
-          permissions={input,accessibility,mouse,keyboard,keyboardSource};
+          const {input,accessibility,mouse,keyboard,keyboardSource,mouseSource}=event;
+          permissions={input,accessibility,mouse,keyboard,keyboardSource,mouseSource};
           setInputMode(keyboard?'global':mouse?'mouse':'denied');
         } else inputEvent(event);
       });
@@ -350,6 +365,13 @@ else {
       {role:'editMenu',label:'编辑'}
     ]));
     ipcMain.handle('get',event=>validSender(event)?getState():{});
+    ipcMain.on('localInput',(event,input)=>{
+      if (settings.privacy||!validSender(event)) return;
+      const fromPanel=event.sender===panel?.webContents;
+      const source=fromPanel?panel:pet;
+      const recipient=fromPanel?pet:panel;
+      if (source?.isFocused()&&recipient?.isVisible()) sendInput(recipient,input,true);
+    });
     ipcMain.handle('patch',(event,values)=>{
       if (!validSender(event)||!values||typeof values!=='object') return;
       const previous=settings;

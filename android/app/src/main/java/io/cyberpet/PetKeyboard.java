@@ -33,8 +33,8 @@ public final class PetKeyboard extends InputMethodService {
     }
     private static PetState.Focus classify(EditorInfo info) {
         if (info==null || (info.inputType&InputType.TYPE_MASK_CLASS)==InputType.TYPE_NULL) return PetState.Focus.UNKNOWN;
-        if (passwordType(info.inputType) || (info.imeOptions&EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)!=0)
-            return PetState.Focus.PRIVATE;
+        if (passwordType(info.inputType)) return PetState.Focus.PRIVATE;
+        if ((info.imeOptions&EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)!=0) return PetState.Focus.RESTRICTED;
         return PetState.Focus.SAFE;
     }
     @Override public void onStartInput(EditorInfo info,boolean restarting) {

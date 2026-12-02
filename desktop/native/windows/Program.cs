@@ -31,7 +31,7 @@ internal static class Program
     private static Point? lastPoint;
     private static long lastMove;
     private static int dx, dy;
-    private static bool? privacy;
+    private static bool privacy;
 
     private readonly record struct Signal(string Type, string Name, bool Active, int X, int Y, Focus Focus, long At);
     private readonly record struct Focus(IntPtr Window, IntPtr Control, uint Pid);
@@ -97,30 +97,35 @@ internal static class Program
         return thread != 0 && GetGUIThreadInfo(thread, ref gui) ? new(window, gui.Focus, pid) : default;
     }
 
-    private static bool IsPrivate(Focus focus)
+    private static bool? IsPrivate(Focus focus)
     {
-        if (focus.Window == IntPtr.Zero || focus.Control == IntPtr.Zero || focus.Pid == 0) return true;
+        if (focus.Window == IntPtr.Zero || focus.Control == IntPtr.Zero || focus.Pid == 0) return null;
         try
         {
             var target = AutomationElement.FocusedElement;
-            if (target is null || target.Current.ProcessId != focus.Pid || !target.Current.HasKeyboardFocus) return true;
-            if (target.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true) is not bool isPassword) return true;
-            if (isPassword || target.Current.ControlType == ControlType.Custom ||
-                target.Current.ControlType == ControlType.Window || target.Current.ControlType == ControlType.Pane) return true;
-            return focus != Foreground();
+            if (target is null || target.Current.ProcessId != focus.Pid || !target.Current.HasKeyboardFocus) return null;
+            if (target.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true) is not bool isPassword) return null;
+            if (!isPassword)
+            {
+                var controlType = target.Current.ControlType;
+                if (controlType == ControlType.Custom || controlType == ControlType.Window || controlType == ControlType.Pane)
+                    return null;
+            }
+            return focus == Foreground() ? isPassword : null;
         }
-        catch (Exception) { return true; }
+        catch (Exception) { return null; }
     }
 
-    private static bool PublishPrivacy(Focus focus)
+    private static bool? PublishPrivacy(Focus focus)
     {
-        var active = IsPrivate(focus);
+        var state = IsPrivate(focus);
+        var active = state == true;
         if (privacy != active)
         {
             privacy = active;
             Emit(new { type = "privacy", active });
         }
-        return active;
+        return state;
     }
 
     private static string? KeyName(uint scan)
@@ -190,7 +195,6 @@ internal static class Program
 
     private static void Work()
     {
-        Emit(new { type = "privacy", active = true });
         Emit(new { type = "backend", mode = "ready" });
         long lastPrivacy = 0;
         while (true)
@@ -208,7 +212,7 @@ internal static class Program
             }
             if (signal.Type == "key")
             {
-                if (now - signal.At < 140 && signal.Focus == Foreground() && !PublishPrivacy(signal.Focus) &&
+                if (now - signal.At < 140 && signal.Focus == Foreground() && PublishPrivacy(signal.Focus) == false &&
                     Environment.TickCount64 - signal.At < 140)
                     Emit(new { type = "key", code = signal.Name });
             }

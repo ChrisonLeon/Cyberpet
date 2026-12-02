@@ -39,7 +39,7 @@ record_display = display.Display()
 focus_display = display.Display()
 active_atom = access_display.intern_atom("_NET_ACTIVE_WINDOW")
 pid_atom = access_display.intern_atom("_NET_WM_PID")
-last_privacy = None
+last_focus = None
 queue_scheduled = False
 last_pointer = None
 move_delta = [0, 0]
@@ -106,31 +106,35 @@ def find_focus(pid):
     return None
 
 
-def protected(focus, pid):
+def password_field(focus, pid):
     if not focus or not pid:
-        return True
+        return None
     try:
         node = focus_nodes.get(pid)
         if node is None:
-            return True
+            return None
         node.clear_cache()
         if not node.get_state_set().contains(Atspi.StateType.FOCUSED):
             focus_nodes.pop(pid, None)
-            return True
+            return None
         role = node.get_role()
-        return role in {Atspi.Role.PASSWORD_TEXT, Atspi.Role.UNKNOWN, Atspi.Role.INVALID,
-                        Atspi.Role.APPLICATION, Atspi.Role.FRAME, Atspi.Role.WINDOW}
+        if role in {Atspi.Role.UNKNOWN, Atspi.Role.INVALID, Atspi.Role.APPLICATION, Atspi.Role.FRAME, Atspi.Role.WINDOW}:
+            return None
+        return role == Atspi.Role.PASSWORD_TEXT
     except Exception:
-        return True
+        return None
+
+
+def publish_focus(state):
+    global last_focus
+    was_private = last_focus is True
+    last_focus = state
+    if was_private != (state is True):
+        emit("privacy", active=state is True)
 
 
 def refresh():
-    global last_privacy
-    active = protected(*foreground())
-    if active != last_privacy:
-        last_privacy = active
-        emit("privacy", active=active)
-    return active
+    publish_focus(password_field(*foreground()))
 
 
 def poll():
@@ -154,10 +158,10 @@ def deliver():
         queue_scheduled = False
     for focus, code, timestamp in work:
         current, pid = foreground()
-        if focus and focus == current and time.monotonic() - timestamp < .13 and not protected(current, pid) and time.monotonic() - timestamp < .13:
-            if last_privacy is not False:
-                refresh()
-            if last_privacy is False:
+        if focus and focus == current and time.monotonic() - timestamp < .13:
+            state = password_field(current, pid)
+            publish_focus(state)
+            if state is False and time.monotonic() - timestamp < .13:
                 emit("key", code=code)
         else:
             refresh()
@@ -172,7 +176,7 @@ def capture(reply):
     while data:
         event, data = rq.EventField(None).parse_binary_value(data, record_display.display, None, None)
         kind = event.type
-        if kind == X.KeyPress and last_privacy is False and not event.state & (X.ControlMask | X.Mod1Mask | X.Mod4Mask):
+        if kind == X.KeyPress and last_focus is False and not event.state & (X.ControlMask | X.Mod1Mask | X.Mod4Mask):
             code = CODES.get(event.detail - 8)
             if code:
                 with pending_lock:

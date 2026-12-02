@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const {spawnSync}=require('node:child_process');
 const {readdirSync}=require('node:fs');
 const path=require('node:path');
-const {pets,normalize,headSettings,keys,lookup,sets,equipment}=require('../app/model.js');
+const {pets,normalize,headSettings,keys,lookup,sets,keyboards,equipment}=require('../app/model.js');
 const root=path.join(__dirname,'..');
 for (const dir of ['app','desktop','scripts']) {
   const folder=path.join(root,dir);
@@ -28,6 +28,25 @@ assert.equal(normalize({avatarOutline:15}).avatarOutline,12);
 assert.equal(equipment(normalize({pet:'orange'})),sets.orange);
 assert.equal(equipment(normalize({pet:'orange',gear:'white'})),sets.white);
 assert.equal(normalize({gear:'unrecognized'}).gear,'match');
+assert.equal(normalize({pet:'white',gear:'tech',keyboardLayout:'macbook'}).keyboardLayout,'macbook');
+assert.equal(equipment(normalize({pet:'guinea',gear:'tech'})),sets.tech);
+assert.equal(normalize({keyboardLayout:'invalid'}).keyboardLayout,'full108');
+for (const [id,count] of Object.entries({compact65:68,compact98:98,full108:108,macbook:78})) {
+  const layout=keyboards[id];
+  assert.equal(layout.keys.length,count,id);
+  assert.equal(layout.byCode.size,count,id);
+  for (const code of ['Escape','KeyQ','KeyZ','Enter','Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']) {
+    assert.ok(layout.byCode.has(code),id+' '+code);
+  }
+  assert.equal(layout.byCode.has('NumpadEnter'),id==='compact98'||id==='full108',id);
+  for (const [index,a] of layout.keys.entries()) {
+    assert.ok(a.x>=0&&a.y>=0&&a.x+a.w<layout.w&&a.y+a.h<layout.h,id+' '+a.code);
+    for (const b of layout.keys.slice(index+1)) {
+      assert.ok(a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y,id+' '+a.code+' / '+b.code);
+    }
+  }
+}
+assert.equal(keyboards.macbook.byCode.get('MetaLeft').label,'⌘');
 
 async function checkInstallStats() {
   const {registerInstall}=require('../desktop/install-stats.cjs');

@@ -3,6 +3,7 @@
 #import <Carbon/Carbon.h>
 #include <node_api.h>
 #include <array>
+#include <chrono>
 #include <memory>
 #include <unistd.h>
 
@@ -37,6 +38,7 @@ enum class KeyboardSource { Quartz, AppKit };
 struct Event {
     Kind kind;
     const char* label=nullptr;
+    const char* mouseSource=nullptr;
     double dx=0, dy=0;
     bool active=false, input=false, accessibility=false, mouse=false, keyboard=false;
 };
@@ -46,12 +48,15 @@ struct Tap {
 };
 napi_threadsafe_function relay=nullptr;
 CFRunLoopTimerRef permissionTimer=nullptr;
-AXUIElementRef systemAccessibility=nullptr;
+dispatch_queue_t focusQueue=dispatch_queue_create("io.cyberpet.input.focus",DISPATCH_QUEUE_SERIAL);
+uint64_t session=0;
+bool focusPollPending=false;
 Tap keyboardTap, mouseTap;
 id mouseMonitor=nil, keyboardMonitor=nil;
 bool inputAllowed=false, accessibilityAllowed=false;
 int lastCapabilities=-1, lastPrivacy=-1;
-uint64_t previousMove=0;
+CGPoint lastMousePoint{};
+bool mouseMovePending=false;
 double mouseDX=0, mouseDY=0;
 struct KeyStamp {
     uint64_t time=0;
@@ -90,6 +95,7 @@ void sendToJavaScript(napi_env env,napi_value fn,void*,void* data) {
             setBoolean(env,object,"mouse",event->mouse);
             setBoolean(env,object,"keyboard",event->keyboard);
             setString(env,object,"keyboardSource",event->label);
+            setString(env,object,"mouseSource",event->mouseSource);
             break;
         case Kind::Privacy:
             setString(env,object,"type","privacy");
@@ -130,74 +136,58 @@ AXUIElementRef copyElement(AXUIElementRef scope,CFStringRef attribute) {
     return nullptr;
 }
 
-bool hasAccessibilityAccess() {
-    if (AXIsProcessTrusted()) return true;
-    // During a settings change, confirm access against the same system query used for focus.
-    AXUIElementRef focusedApplication=copyElement(systemAccessibility,kAXFocusedApplicationAttribute);
-    if (!focusedApplication) return false;
-    CFRelease(focusedApplication);
-    return true;
-}
-
 Focus classify(AXUIElementRef element) {
-    AXUIElementSetMessagingTimeout(element,.055f);
-    CFTypeRef rawRole=nullptr,rawSubrole=nullptr;
-    const auto roleError=AXUIElementCopyAttributeValue(element,kAXRoleAttribute,&rawRole);
-    const auto subroleError=AXUIElementCopyAttributeValue(element,kAXSubroleAttribute,&rawSubrole);
-    NSString* role=roleError==kAXErrorSuccess&&rawRole&&CFGetTypeID(rawRole)==CFStringGetTypeID()
-        ?(__bridge NSString*)rawRole:nil;
-    NSString* subrole=subroleError==kAXErrorSuccess&&rawSubrole&&CFGetTypeID(rawSubrole)==CFStringGetTypeID()
-        ?(__bridge NSString*)rawSubrole:nil;
-    NSString* tags=[[[role stringByAppendingString:@" "] stringByAppendingString:subrole?:@""] lowercaseString];
-    Focus result=Focus::Unknown;
-    if ([tags containsString:@"secure"] || [tags containsString:@"password"] ||
-        [subrole isEqualToString:(__bridge NSString*)kAXSecureTextFieldSubrole]) {
-        result=Focus::Protected;
-    } else if (role.length && ![role isEqualToString:@"AXUnknown"] && ![role isEqualToString:@"AXApplication"]) {
-        const bool textEditor=[role isEqualToString:@"AXTextField"] || [role isEqualToString:@"AXTextArea"] ||
-            [role isEqualToString:@"AXComboBox"] || [role isEqualToString:@"AXSearchField"];
-        if (!textEditor || subrole || subroleError==kAXErrorNoValue || subroleError==kAXErrorAttributeUnsupported) {
-            result=Focus::Unprotected;
-        }
-    }
-    if (rawRole) CFRelease(rawRole);
-    if (rawSubrole) CFRelease(rawSubrole);
-    return result;
+    AXUIElementSetMessagingTimeout(element,.035f);
+    NSArray* attributes=@[(__bridge NSString*)kAXRoleAttribute,(__bridge NSString*)kAXSubroleAttribute];
+    CFArrayRef values=nullptr;
+    AXUIElementCopyMultipleAttributeValues(element,(__bridge CFArrayRef)attributes,0,&values);
+    NSArray* roles=CFBridgingRelease(values);
+    if (roles.count!=2) return Focus::Unknown;
+    NSString* role=[roles[0] isKindOfClass:NSString.class]?roles[0]:nil;
+    NSString* subrole=[roles[1] isKindOfClass:NSString.class]?roles[1]:nil;
+    NSString* secureField=(__bridge NSString*)kAXSecureTextFieldSubrole;
+    if ([subrole isEqualToString:secureField] || [role isEqualToString:secureField]) return Focus::Protected;
+    return role.length && ![role isEqualToString:@"AXUnknown"] && ![role isEqualToString:@"AXApplication"]
+        ?Focus::Unprotected:Focus::Unknown;
 }
 
-Focus focusedField() {
-    if (IsSecureEventInputEnabled()) return Focus::SecureInput;
-    if (!accessibilityAllowed) return Focus::NeedsAccessibility;
-    const pid_t foreground=NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+Focus accessibilityFocus(pid_t foreground,bool trusted) {
     if (foreground==getpid()) return Focus::Local;
+    if (!trusted) return Focus::NeedsAccessibility;
     if (foreground<=0) return Focus::Unknown;
 
-    // The active application's AX tree may delegate its focused element to a renderer process.
-    AXUIElementRef application=AXUIElementCreateApplication(foreground);
-    AXUIElementSetMessagingTimeout(application,.055f);
-    AXUIElementRef focus=copyElement(application,kAXFocusedUIElementAttribute);
-    if (!focus) {
-        AXUIElementRef window=copyElement(application,kAXFocusedWindowAttribute);
-        if (window) {
-            AXUIElementSetMessagingTimeout(window,.055f);
-            focus=copyElement(window,kAXFocusedUIElementAttribute);
-            CFRelease(window);
-        }
+    AXUIElementRef system=AXUIElementCreateSystemWide();
+    AXUIElementSetMessagingTimeout(system,.035f);
+    AXUIElementRef focus=copyElement(system,kAXFocusedUIElementAttribute);
+    CFRelease(system);
+    pid_t owner=0;
+    if (focus && (AXUIElementGetPid(focus,&owner)!=kAXErrorSuccess || owner!=foreground)) {
+        CFRelease(focus);
+        focus=nullptr;
     }
-    CFRelease(application);
     if (!focus) {
-        focus=copyElement(systemAccessibility,kAXFocusedUIElementAttribute);
-        pid_t owner=0;
-        if (focus && (AXUIElementGetPid(focus,&owner)!=kAXErrorSuccess || owner!=foreground)) {
-            CFRelease(focus);
-            focus=nullptr;
+        // The application may delegate its focused element to a renderer process.
+        AXUIElementRef application=AXUIElementCreateApplication(foreground);
+        AXUIElementSetMessagingTimeout(application,.035f);
+        focus=copyElement(application,kAXFocusedUIElementAttribute);
+        if (!focus) {
+            AXUIElementRef window=copyElement(application,kAXFocusedWindowAttribute);
+            if (window) {
+                AXUIElementSetMessagingTimeout(window,.035f);
+                focus=copyElement(window,kAXFocusedUIElementAttribute);
+                CFRelease(window);
+            }
         }
+        CFRelease(application);
     }
     if (!focus) return Focus::Unknown;
     const auto result=classify(focus);
     CFRelease(focus);
-    if (IsSecureEventInputEnabled()) return Focus::SecureInput;
-    return NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier==foreground?result:Focus::Unknown;
+    return result;
+}
+
+bool allowsKeyboardFeedback(Focus focus) {
+    return focus==Focus::Unprotected || focus==Focus::Unknown || focus==Focus::NeedsAccessibility;
 }
 
 void publishPrivacy(Focus focus) {
@@ -212,16 +202,60 @@ void publishPrivacy(Focus focus) {
         case Focus::NeedsAccessibility: reason="needsAccessibility";break;
         default: break;
     }
-    const bool active=focus==Focus::SecureInput || focus==Focus::Protected || focus==Focus::Unknown;
+    const bool active=focus==Focus::Protected;
     if (emit({.kind=Kind::Privacy,.label=reason,.active=active})) lastPrivacy=static_cast<int>(focus);
 }
-void mouseMove(double dx,double dy,uint64_t timestamp) {
-    mouseDX+=dx;
-    mouseDY+=dy;
-    if (timestamp-previousMove<16000000) return;
-    previousMove=timestamp;
-    emit({.kind=Kind::Move,.dx=mouseDX,.dy=mouseDY});
-    mouseDX=mouseDY=0;
+void probeFocus(const char* code=nullptr) {
+    using Clock=std::chrono::steady_clock;
+    constexpr auto keyLifetime=std::chrono::milliseconds(225);
+    const auto now=Clock::now();
+    const auto foreground=NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
+    const bool secureInput=IsSecureEventInputEnabled();
+    if (code && (secureInput || foreground<=0 || foreground==getpid())) return;
+    if (!code) {
+        if (focusPollPending) return;
+        focusPollPending=true;
+    }
+    const auto generation=session;
+    const bool trusted=accessibilityAllowed;
+    // AX can block on an external application. Keep the event taps and Electron out of that wait.
+    dispatch_async(focusQueue,^{
+        @autoreleasepool {
+            if (code && Clock::now()-now>keyLifetime) return;
+            const auto field=accessibilityFocus(foreground,trusted);
+            dispatch_async(dispatch_get_main_queue(),^{
+                if (generation!=session) return;
+                if (!code) focusPollPending=false;
+                if (NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier!=foreground) return;
+                const auto focus=field==Focus::Protected?field:
+                    secureInput||IsSecureEventInputEnabled()?Focus::SecureInput:field;
+                publishPrivacy(focus);
+                if (code && allowsKeyboardFeedback(focus) && Clock::now()-now<=keyLifetime) {
+                    emit({.kind=Kind::Key,.label=code});
+                }
+            });
+        }
+    });
+}
+
+CGPoint appKitMousePoint() {
+    const NSPoint point=NSEvent.mouseLocation;
+    return CGPointMake(point.x,CGDisplayBounds(CGMainDisplayID()).size.height-point.y);
+}
+
+void mouseMove(CGPoint point) {
+    mouseDX+=point.x-lastMousePoint.x;
+    mouseDY+=point.y-lastMousePoint.y;
+    lastMousePoint=point;
+    if (mouseMovePending) return;
+    mouseMovePending=true;
+    const auto generation=session;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,16*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+        if (generation!=session) return;
+        if (mouseDX || mouseDY) emit({.kind=Kind::Move,.dx=mouseDX,.dy=mouseDY});
+        mouseDX=mouseDY=0;
+        mouseMovePending=false;
+    });
 }
 void mouseButton(const char* name,bool active) {
     emit({.kind=Kind::Button,.label=name,.active=active});
@@ -237,9 +271,6 @@ void handleKey(int64_t key,CGEventFlags flags,bool modifiers,bool repeating,uint
         return;
     }
     previous={timestamp,source,modifiers};
-    const auto focus=focusedField();
-    publishPrivacy(focus);
-    if (focus!=Focus::Unprotected) return;
     if (modifiers) {
         CGEventFlags modifier=0;
         switch(key) {
@@ -251,7 +282,7 @@ void handleKey(int64_t key,CGEventFlags flags,bool modifiers,bool repeating,uint
         }
         if (!(flags&modifier)) return;
     }
-    emit({.kind=Kind::Key,.label=codes[key]});
+    probeFocus(codes[key]);
 }
 
 CGEventRef keysCallback(CGEventTapProxy,CGEventType type,CGEventRef event,void*) {
@@ -278,8 +309,7 @@ CGEventRef mouseCallback(CGEventTapProxy,CGEventType type,CGEventRef event,void*
         case kCGEventLeftMouseDragged:
         case kCGEventRightMouseDragged:
         case kCGEventOtherMouseDragged:
-            mouseMove(CGEventGetIntegerValueField(event,kCGMouseEventDeltaX),
-                      CGEventGetIntegerValueField(event,kCGMouseEventDeltaY),CGEventGetTimestamp(event));
+            mouseMove(CGEventGetLocation(event));
             break;
         case kCGEventLeftMouseDown: mouseButton("left",true);break;
         case kCGEventLeftMouseUp: mouseButton("left",false);break;
@@ -320,9 +350,10 @@ void checkTap(Tap& tap) {
 }
 
 void startKeyboard() {
-    if (!inputAllowed) closeTap(keyboardTap);
+    const bool permitted=inputAllowed || accessibilityAllowed;
+    if (!permitted) closeTap(keyboardTap);
     else checkTap(keyboardTap);
-    if (inputAllowed && !keyboardTap.port) {
+    if (permitted && !keyboardTap.port) {
         const auto events=CGEventMaskBit(kCGEventKeyDown)|CGEventMaskBit(kCGEventFlagsChanged);
         if (!openTap(keyboardTap,events,keysCallback)) {
             openTap(keyboardTap,events,keysCallback,kCGAnnotatedSessionEventTap);
@@ -360,7 +391,11 @@ void startMouse() {
                 case NSEventTypeRightMouseDown: mouseButton("right",true);break;
                 case NSEventTypeRightMouseUp: mouseButton("right",false);break;
                 case NSEventTypeScrollWheel: mouseButton("wheel",true);break;
-                default: mouseMove(event.deltaX,event.deltaY,event.timestamp*1000000000.0);break;
+                default: {
+                    CGEventRef raw=event.CGEvent;
+                    mouseMove(raw?CGEventGetLocation(raw):appKitMousePoint());
+                    break;
+                }
             }
         }];
 }
@@ -368,22 +403,27 @@ void startMouse() {
 void refresh() {
     @autoreleasepool {
         inputAllowed=CGPreflightListenEventAccess();
-        accessibilityAllowed=hasAccessibilityAccess();
+        accessibilityAllowed=AXIsProcessTrusted();
         checkTap(mouseTap);
         startMouse();
         startKeyboard();
         const bool mouse=mouseTap.port || mouseMonitor;
-        const bool keyboard=accessibilityAllowed && (keyboardTap.port || keyboardMonitor);
+        const bool keyboard=keyboardTap.port || keyboardMonitor;
         const int source=(keyboardTap.port?1:0)|(keyboardMonitor?2:0);
-        const int capabilities=inputAllowed|(accessibilityAllowed<<1)|(mouse<<2)|(keyboard<<3)|(source<<4);
+        const int capabilities=inputAllowed|(accessibilityAllowed<<1)|(mouse<<2)|(keyboard<<3)|(source<<4)|
+            ((mouseTap.port!=nullptr)<<6);
         if (capabilities!=lastCapabilities && emit({.kind=Kind::Permissions,
-            .label=source==3?"both":source==1?"quartz":source==2?"appkit":"none",.input=inputAllowed,
+            .label=source==3?"both":source==1?"quartz":source==2?"appkit":"none",
+            .mouseSource=mouseTap.port?"quartz":mouseMonitor?"appkit":"none",.input=inputAllowed,
             .accessibility=accessibilityAllowed,.mouse=mouse,.keyboard=keyboard})) lastCapabilities=capabilities;
-        publishPrivacy(keyboard?focusedField():accessibilityAllowed?Focus::Off:Focus::NeedsAccessibility);
+        if (keyboard || accessibilityAllowed) probeFocus();
+        else publishPrivacy(Focus::NeedsAccessibility);
     }
 }
 
 void stop() {
+    ++session;
+    focusPollPending=false;
     if (permissionTimer) {
         CFRunLoopTimerInvalidate(permissionTimer);
         CFRelease(permissionTimer);
@@ -393,11 +433,10 @@ void stop() {
     closeTap(mouseTap);
     if (mouseMonitor) {[NSEvent removeMonitor:mouseMonitor];mouseMonitor=nil;}
     if (keyboardMonitor) {[NSEvent removeMonitor:keyboardMonitor];keyboardMonitor=nil;}
-    if (systemAccessibility) {CFRelease(systemAccessibility);systemAccessibility=nullptr;}
     if (relay) {napi_release_threadsafe_function(relay,napi_tsfn_abort);relay=nullptr;}
     lastCapabilities=lastPrivacy=-1;
     keyStamps={};
-    previousMove=0;
+    mouseMovePending=false;
     mouseDX=mouseDY=0;
 }
 
@@ -412,8 +451,7 @@ napi_value start(napi_env env,napi_callback_info info) {
         return nullptr;
     }
     napi_unref_threadsafe_function(env,relay);
-    systemAccessibility=AXUIElementCreateSystemWide();
-    AXUIElementSetMessagingTimeout(systemAccessibility,.035f);
+    lastMousePoint=appKitMousePoint();
     refresh();
     permissionTimer=CFRunLoopTimerCreate(nullptr,CFAbsoluteTimeGetCurrent()+.25,.25,0,0,
         [](CFRunLoopTimerRef,void*) {refresh();},nullptr);

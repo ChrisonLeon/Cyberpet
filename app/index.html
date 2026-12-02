@@ -43,6 +43,7 @@
         <h2>选择伙伴</h2><div id="animals" class="animals"></div>
         <label class="range">整体大小 <output id="scale-out"></output><input type="range" id="scale" min="55" max="150"></label>
         <label class="row">键鼠套装<select id="gear"><option value="match">跟随动物</option></select></label>
+        <label class="row">键盘布局<select id="keyboardLayout"></select></label>
         <label class="row">键鼠方向<select id="orientation"><option value="reverse">反向 · 面对面</option><option value="forward">正向 · 同一侧</option></select></label>
       </div>
       <div class="card">
@@ -70,7 +71,7 @@
       <div class="card">
         <h2>隐私与系统</h2>
         <label class="row switch"><span>手动隐私模式</span><input type="checkbox" id="privacy"></label>
-        <p class="hint">密码框和状态未知时暂停外部键盘反馈。</p>
+        <p class="hint" id="privacy-hint">识别到密码框时自动捂眼。</p>
         <p class="hint" id="input-diagnostic" hidden></p>
         <p class="hint" id="input-check-result" aria-live="polite" hidden></p>
         <div class="system-buttons">
@@ -83,7 +84,7 @@
           <button type="button" id="ime-picker">切换输入法</button>
         </div>
       </div>
-      <section class="card" aria-labelledby="updates-title">
+      <section class="card" id="updates" aria-labelledby="updates-title">
         <h2 id="updates-title">软件更新</h2>
         <p class="hint" id="update-version"></p>
         <div class="system-buttons">

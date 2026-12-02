@@ -1,7 +1,7 @@
 {
   "name": "cyberpet",
   "productName": "Cyberpet",
-  "version": "3.0.2",
+  "version": "3.0.7",
   "private": true,
   "description": "A desktop companion that plays along at your desk.",
   "main": "desktop/main.cjs",
@@ -9,6 +9,7 @@
     "start": "node scripts/build-native.cjs && electron .",
     "native": "node scripts/build-native.cjs",
     "dist": "npm run native && electron-builder",
+    "dist:web": "node scripts/build-web.cjs",
     "check": "node scripts/check.cjs"
   },
   "devDependencies": {

@@ -14,13 +14,13 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 final class PetState {
-    enum Focus { UNAVAILABLE, UNKNOWN, SAFE, PRIVATE }
+    enum Focus { UNAVAILABLE, UNKNOWN, SAFE, RESTRICTED, PRIVATE }
     private static volatile Focus ime = Focus.UNAVAILABLE;
     private static volatile Focus access = Focus.UNAVAILABLE;
     private static final List<PetWeb> views = new ArrayList<>();
     static volatile PetOverlay overlay;
     static final Pattern ASSET = Pattern.compile("[a-f0-9-]{36}\\.(png|apng|gif|webp|jpg|jpeg|avif|mp3|wav|ogg|m4a|aac|flac|opus)");
-    private static final Set<String> SETTINGS = set("pet","gear","scale","orientation","headScale","avatarOutline","headLocked","headX","headY",
+    private static final Set<String> SETTINGS = set("pet","gear","keyboardLayout","scale","orientation","headScale","avatarOutline","headLocked","headX","headY",
         "accessory","avatar","audio","message","keySound","keyVolume","muted","privacy");
     private static final Set<String> PETS = set("black","white","orange","calico","guinea");
     private static final String[] HEAD_FIELDS = {"avatar","headScale","avatarOutline","headLocked","headX","headY"};
@@ -108,9 +108,7 @@ final class PetState {
     }
 
     private static boolean hidden() {
-        return access==Focus.PRIVATE || ime==Focus.PRIVATE ||
-            access==Focus.UNKNOWN && ime!=Focus.SAFE ||
-            ime==Focus.UNKNOWN && access!=Focus.SAFE;
+        return access==Focus.PRIVATE || ime==Focus.PRIVATE;
     }
     private static String mode() { return access==Focus.UNAVAILABLE?"android":"androidGlobal"; }
     static JSONObject snapshot(Context context) {
@@ -133,7 +131,7 @@ final class PetState {
         if (available!=(access!=Focus.UNAVAILABLE)) system();
     }
     static void key(String code, boolean soft) {
-        if (code==null || hidden() || (soft ? ime!=Focus.SAFE : access!=Focus.SAFE)) return;
+        if (code==null || hidden() || ime==Focus.RESTRICTED || (soft ? ime!=Focus.SAFE : access!=Focus.SAFE)) return;
         if (overlay!=null && !settings(overlay).optBoolean("privacy",false)) overlay.web.event(json("type","key","code",code));
     }
     static String keyCode(KeyEvent event) {

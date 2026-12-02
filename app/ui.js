@@ -1,10 +1,24 @@
 'use strict';
 (() => {
-  const {pets,sets,equipment,defaults,normalize,lookup}=CyberModel;
+  const {pets,sets,keyboards,equipment,defaults,normalize,lookup,headSettings}=CyberModel;
   const $=id=>document.getElementById(id);
   const overlay=new URLSearchParams(location.search).has('overlay');
   const android=globalThis.CyberAndroid;
   const desktop=globalThis.cyberpet;
+  function previewState() {
+    try { return JSON.parse(localStorage.getItem('cyberpet'))??{}; }
+    catch { return {}; }
+  }
+  function savePreview(change) {
+    const saved=previewState();
+    const previous=normalize(saved);
+    const heads={...saved.heads,[previous.pet]:headSettings(previous)};
+    const next=normalize({...previous,...change});
+    if (next.pet!==previous.pet) Object.assign(next,headSettings(heads[next.pet]));
+    heads[next.pet]=headSettings(next);
+    localStorage.setItem('cyberpet',JSON.stringify({...next,heads}));
+    return next;
+  }
   const host=desktop??(android?{
     platform:'android',
     get:()=>JSON.parse(android.getSettings()),
@@ -15,8 +29,8 @@
     listen:callback=>{ globalThis.receiveCyberpet=(event)=>callback(event); }
   }:{
     platform:'preview',
-    get:()=>{try{return {settings:JSON.parse(localStorage.getItem('cyberpet'))};}catch{return {};}},
-    patch:value=>{localStorage.setItem('cyberpet',JSON.stringify(normalize({...JSON.parse(localStorage.getItem('cyberpet')??'null'),...value})));},
+    get:()=>({settings:previewState()}),
+    patch:savePreview,
     asset:()=>null,
     importMedia:()=>{note('请在 Cyberpet 原生应用中导入文件。');},
     action:()=>{},listen:()=>{}
@@ -41,8 +55,10 @@
   let activeVoice;
   let previewElement;
   let audioUnlock=false;
-  const userInput=target=>target instanceof Element && Boolean(target.closest('input, textarea, select, button, [contenteditable]'));
-  const sensitive=target=>target instanceof Element && Boolean(target.closest('input[type="password"], input[autocomplete="one-time-code"], [data-private="true"]'));
+  const control=target=>target instanceof Element && target.closest('input, textarea, select, button, a[href], [contenteditable]');
+  const controlKeys=new Set(['Enter','NumpadEnter','Space','Tab','Escape','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown']);
+  const sensitive=target=>target instanceof Element && Boolean(target.closest('input[type="password"], input[autocomplete~="one-time-code"], [data-private="true"]'));
+  let lastPoint;
   document.documentElement.classList.toggle('overlay',overlay);
   $('pet').tabIndex=0;
 
@@ -147,7 +163,7 @@
     $('pet-name').textContent=p.name;
     $('theme').textContent=equipment(config).name;
     for (const control of $('animals').children) control.setAttribute('aria-pressed',String(control.dataset.pet===config.pet));
-    for (const id of ['scale','headScale','avatarOutline','gear','orientation','accessory','message','keySound','keyVolume']) {
+    for (const id of ['scale','headScale','avatarOutline','gear','keyboardLayout','orientation','accessory','message','keySound','keyVolume']) {
       if ($(id).value!==String(config[id])) $(id).value=config[id];
     }
     for (const id of ['headLocked','privacy','muted']) $(id).checked=config[id];
@@ -180,7 +196,10 @@
       local:['当前仅窗口内联动',previewOnly?'在此区域体验键鼠互动。':'开启系统键鼠联动后，可以在其他应用中触发动画。']
     };
     const [title,hint]=messages[mode]??messages.local;
-    const paused=mode==='global'&&externalPrivacy&&privacyReason!=='';
+    const paused=mode==='global'&&(externalPrivacy||privacyReason==='secureInput');
+    $('privacy-hint').textContent=mac
+      ?'识别到密码框时自动捂眼。系统安全输入会暂停按键反馈。'
+      :'识别到密码框时自动捂眼。无法确认输入框类型时暂停外部键盘反馈，桌宠保持睁眼。';
     $('status-text').textContent=paused?'全局键盘暂缓反馈':title;
     $('status').dataset.live=String(['global','androidGlobal','mouse'].includes(mode));
     const missing=[needInput?'输入监控':'',needAccess?'辅助功能':''].filter(Boolean);
@@ -188,13 +207,13 @@
       hint+' 键盘需要在系统设置中授予 Cyberpet「'+missing.join('」和「')+'」。授权后可重新检测或退出重开。':hint;
     const diagnostic=$('input-diagnostic');
     const focusMessages={clear:'最近的外部焦点可显示按键',secureInput:'macOS 安全输入已接管键盘',
-      protectedField:'最近的外部焦点是密码字段',focusUnknown:'最近的外部应用未提供可确认的焦点'};
+      protectedField:'最近的外部焦点是密码字段',focusUnknown:'最近的外部应用未标记输入框，普通按键仍可联动'};
     const source=permissions?.keyboardSource;
     diagnostic.hidden=!mac||!enabled||!permissions;
-    diagnostic.textContent=mac&&permissions&&!permissions.accessibility&&permissions.input?'已监听系统键盘事件，等待辅助功能授权生效':source==='both'?'键盘通道：系统事件与辅助功能事件':source==='quartz'?'键盘通道：系统事件':source==='appkit'?'键盘通道：辅助功能事件':'键盘通道：等待系统授权或重检';
+    diagnostic.textContent=source==='both'?'键盘通道：系统事件与辅助功能事件':source==='quartz'?'键盘通道：系统事件':source==='appkit'?'键盘通道：辅助功能事件':'键盘通道：等待系统授权或重检';
     if (focusMessages[lastExternalReason]) diagnostic.textContent+='。'+focusMessages[lastExternalReason]+'。';
     $('overlay').textContent=floating?'隐藏桌宠':'显示桌宠';
-    $('overlay').disabled=previewOnly;
+    $('overlay').hidden=previewOnly;
     $('quit').hidden=previewOnly;
     $('global-access').hidden=previewOnly||mode==='wayland';
     $('global-access').textContent=host.platform==='android'?'外接键盘与密码框识别':enabled?'关闭系统键鼠联动':'开启系统键鼠联动';
@@ -206,6 +225,7 @@
   }
 
   function drawUpdate() {
+    $('updates').hidden=previewOnly;
     const messages={
       checking:'正在查看 GitHub 上的最新版本…',
       latest:'当前版本已是最新版本。',
@@ -263,6 +283,11 @@
   }
 
   function commit(change) {
+    if (previewOnly) {
+      try { apply(host.patch(change)); }
+      catch { apply({...config,...change});note('浏览器无法保存设置。'); }
+      return;
+    }
     apply({...config,...change});
     Promise.resolve(host.patch(change)).catch(()=>note('保存失败，请重试。'));
   }
@@ -277,10 +302,15 @@
       case 'inputCheck': $('input-check-result').hidden=false;$('input-check-result').textContent=event.text;break;
       case 'privacy': externalPrivacy=event.active;privacyReason=event.reason??'';lastExternalReason=event.lastExternalReason??'';updatePrivacy();drawSystem();break;
       case 'key':
-        if (!externalPrivacy && !sensitive(document.activeElement) && (overlay || !document.hasFocus())) scene.key(event.code);
+        if (event.local) scene.key(event.code,false);
+        else if (!externalPrivacy && !sensitive(document.activeElement) && (overlay || !document.hasFocus())) scene.key(event.code);
         break;
-      case 'move': scene.pointer(event.dx,event.dy);break;
-      case 'button': scene.mouseButton(event.name,event.active);break;
+      case 'move':
+        if (event.local||!lastPoint) scene.pointer(event.dx,event.dy);
+        break;
+      case 'button':
+        if (event.local||!lastPoint) scene.mouseButton(event.name,event.active);
+        break;
       case 'notice': note(event.text);break;
     }
   }
@@ -296,16 +326,23 @@
     button.append(icon,document.createTextNode(p.name));
     button.addEventListener('click',()=>commit({pet:id}));
     $('animals').append(button);
-    const option=document.createElement('option');
-    option.value=id;
-    option.textContent=sets[id].name+' · '+p.name;
-    $('gear').append(option);
   }
+  const themed=document.createElement('optgroup');
+  themed.label='动物配色';
+  const standalone=document.createElement('optgroup');
+  standalone.label='独立套装';
+  for (const [id,style] of Object.entries(sets)) {
+    const animal=Object.hasOwn(pets,id);
+    const option=new Option(animal?style.name+' · '+pets[id].name:style.name,id);
+    (animal?themed:standalone).append(option);
+  }
+  $('gear').append(themed,standalone);
+  for (const [id,layout] of Object.entries(keyboards)) $('keyboardLayout').append(new Option(layout.name,id));
   for (const id of ['scale','headScale','avatarOutline','keyVolume']) {
     $(id).addEventListener('input',()=>apply({...config,[id]:Number($(id).value)}));
     $(id).addEventListener('change',()=>commit({[id]:Number($(id).value)}));
   }
-  for (const id of ['gear','orientation','accessory','message','keySound']) $(id).addEventListener('change',()=>commit({[id]:$(id).value}));
+  for (const id of ['gear','keyboardLayout','orientation','accessory','message','keySound']) $(id).addEventListener('change',()=>commit({[id]:$(id).value}));
   for (const id of ['headLocked','privacy','muted']) $(id).addEventListener('change',()=>commit({[id]:$(id).checked}));
   for (const id of ['avatar','audio']) {
     $(id).disabled=previewOnly;
@@ -342,34 +379,42 @@
   qrDialog.addEventListener('click',event=>{if (event.target===qrDialog) qrDialog.close();});
 
   window.addEventListener('focus',updatePrivacy);
-  window.addEventListener('blur',()=>setTimeout(updatePrivacy,0));
+  window.addEventListener('blur',()=>{lastPoint=null;setTimeout(updatePrivacy,0);});
   document.addEventListener('focusin',updatePrivacy);
   document.addEventListener('focusout',()=>setTimeout(updatePrivacy,0));
   document.addEventListener('pointerdown',unlockAudio,{once:true,passive:true});
   document.addEventListener('keydown',event=>{
-    if (event.repeat||event.isComposing||event.metaKey||event.ctrlKey||event.altKey||userInput(event.target)) return;
-    if (!lookup(event.code)) return;
-    if (['Space','Tab','ArrowDown','ArrowUp'].includes(event.code)&&event.target===$('pet')) event.preventDefault();
+    if (event.defaultPrevented||event.repeat||event.metaKey||event.ctrlKey||event.altKey||
+        qrDialog.open||scene.private||sensitive(event.target)) return;
+    if (!lookup(event.code)||(event.isComposing||control(event.target))&&controlKeys.has(event.code)) return;
+    if (['Space','ArrowDown','ArrowUp'].includes(event.code)&&event.target===$('pet')) event.preventDefault();
     scene.key(event.code);
+    host.localInput?.({type:'key',code:event.code});
   });
-  const canvas=$('pet');
-  let lastPoint;
-  canvas.addEventListener('pointermove',event=>{
-    if (['global','mouse'].includes(mode)&&overlay) return;
+
+  document.addEventListener('pointermove',event=>{
     const point={x:event.clientX,y:event.clientY};
-    if (lastPoint) scene.pointer(point.x-lastPoint.x,point.y-lastPoint.y);
+    if (lastPoint&&!scene.private) {
+      const dx=point.x-lastPoint.x,dy=point.y-lastPoint.y;
+      scene.pointer(dx,dy);
+      host.localInput?.({type:'move',dx,dy});
+    }
     lastPoint=point;
-  });
-  canvas.addEventListener('pointerleave',()=>{lastPoint=null;});
-  for (const [name,active] of [['pointerdown',true],['pointerup',false]]) {
-    canvas.addEventListener(name,event=>{
-      if (['global','mouse'].includes(mode)&&overlay) return;
-      if (event.button===0||event.button===2) scene.mouseButton(event.button===0?'left':'right',active);
-    });
-  }
-  canvas.addEventListener('wheel',()=>{
-    if (!['global','mouse'].includes(mode)||!overlay) scene.mouseButton('wheel',true);
   },{passive:true});
+  document.documentElement.addEventListener('pointerleave',()=>{lastPoint=null;});
+  document.addEventListener('pointercancel',()=>{lastPoint=null;});
+  document.addEventListener('visibilitychange',()=>{lastPoint=null;});
+  function localMouseButton(name,active) {
+    if (scene.private) return;
+    scene.mouseButton(name,active);
+    host.localInput?.({type:'button',name,active});
+  }
+  for (const [name,active] of [['pointerdown',true],['pointerup',false]]) {
+    document.addEventListener(name,event=>{
+      if (event.button===0||event.button===2) localMouseButton(event.button===0?'left':'right',active);
+    },{passive:true});
+  }
+  document.addEventListener('wheel',()=>localMouseButton('wheel',true),{passive:true});
 
   host.listen(onEvent);
   Promise.resolve(host.get()).then(state=>{

@@ -1,11 +1,12 @@
 'use strict';
 (() => {
-  const {pets, equipment, keys, lookup, clamp} = CyberModel;
+  const {pets, equipment, keyboards, keys, lookup, clamp} = CyberModel;
   const W = 540;
   const H = 355;
   const {ink,shape,oval,round,line,mix,gradient,head,body,paw}=CyberArt;
-  const board = {x:30,y:241,w:388,h:88};
-  const face = {x:239,y:142};
+  const face = {x:239,y:130};
+  const petScale = 1.12;
+  const bodyPivot = 208;
   const mouseHome = {x:468,y:274};
   const randomKeys = keys.filter(key => /^Key[A-Z]$/.test(key.code));
 
@@ -31,24 +32,25 @@
   }
 
   const sceneX=(x,reverse)=>reverse?W-x:x;
-  const boardLeft=reverse=>reverse?sceneX(board.x+board.w,true):board.x;
+  const boardLeft=(board,reverse)=>reverse?sceneX(board.x+board.w,true):board.x;
+  const petTurn=(mode,t)=>mode==='roll'?Math.sin(t*.012)*.22:mode==='tickle'?Math.sin(t*.026)*.065:0;
 
-  function projectKey(x,y,reverse) {
+  function projectKey(board,x,y,reverse) {
     const depth=reverse?board.h-y:y;
     const across=reverse?board.w-x:x;
     const taper=14*(1-depth/board.h);
-    return {x:boardLeft(reverse)+taper+across*(board.w-2*taper)/board.w,y:board.y+depth};
+    return {x:boardLeft(board,reverse)+taper+across*(board.w-2*taper)/board.w,y:board.y+depth};
   }
 
-  function keyPoint(key,reverse) {
-    return projectKey(key.x+key.w/2,key.y+key.h/2,reverse);
+  function keyPoint(board,key,reverse) {
+    return projectKey(board,key.x+key.w/2,key.y+key.h/2,reverse);
   }
 
-  function keyPath(key,reverse,inset,lift) {
+  function keyPath(board,key,reverse,inset,lift) {
     const {x,y,w,h}=key;
     const corners=[
-      projectKey(x+inset,y+inset,reverse),projectKey(x+w-inset,y+inset,reverse),
-      projectKey(x+w-inset,y+h-inset,reverse),projectKey(x+inset,y+h-inset,reverse)
+      projectKey(board,x+inset,y+inset,reverse),projectKey(board,x+w-inset,y+inset,reverse),
+      projectKey(board,x+w-inset,y+h-inset,reverse),projectKey(board,x+inset,y+h-inset,reverse)
     ];
     return c=>{
       const bevel=(a,b)=>({x:a.x+(b.x-a.x)*.15,y:a.y+(b.y-a.y)*.15+lift});
@@ -93,7 +95,6 @@
     return {canvas,width,padding};
   }
 
-  const reverseKeys=[...keys].reverse();
   const capColors=new Map();
   function capPalette(color) {
     if (!capColors.has(color)) capColors.set(color,{
@@ -127,6 +128,7 @@
 
     get private() { return this.manual || this.protected || this.localProtected; }
     get settings() { return this.options.settings(); }
+    get keyboard() { return keyboards[this.settings.keyboardLayout]??keyboards.full108; }
 
     privacyChanged() {
       if (!this.private) return;
@@ -148,34 +150,37 @@
       this.privacyChanged();
     }
 
-    key(code) {
+    key(code,audible=true) {
       if (this.private) return;
       const key = lookup(code);
       if (!key) return;
-      this.strike(key, performance.now(), true);
-      if (['Enter','NumpadEnter','Space'].includes(key.code)) this.rage();
+      this.strike(key,performance.now(),true,audible);
+      if (['Enter','NumpadEnter','Space'].includes(key.code)) this.rage(audible);
     }
 
-    strike(key,t,label) {
+    strike(key,t,label,audible=true) {
+      if (audible) this.options.keyAudio(key.code);
+      if (!this.keyboard.byCode.has(key.code)) return;
       this.hits.delete(key.code);
       this.hits.set(key.code,{key,t});
-      this.options.keyAudio(key.code);
       if (label) {
         this.bubbles.push({key,t});
         if (this.bubbles.length>22) this.bubbles.shift();
       }
     }
 
-    rage() {
+    rage(audible=true) {
       if (this.private) return;
       const now = performance.now();
       const starting = this.mode !== 'rage' || now >= this.until;
       this.mode = 'rage';
       this.until = now + 1700;
-      if (!starting) return;
-      this.rageStart = now;
-      this.nextBeat = now;
-      this.options.playAudio();
+      if (starting) {
+        this.rageStart = now;
+        this.nextBeat = now;
+      }
+      if (audible && (starting||!this.rageAudible)) this.options.playAudio();
+      this.rageAudible=audible;
     }
 
     pet() {
@@ -242,7 +247,8 @@
       const settings = this.settings;
       const bob = Math.sin(t*.004)*2;
       const reverse=settings.orientation==='reverse';
-      return {x:sceneX(face.x,reverse)+settings.headX+(this.mode==='rage'?Math.sin(t*.06)*3:0),y:face.y+settings.headY+bob};
+      const height=pets[settings.pet].kind==='guinea'?face.y-8:face.y;
+      return {x:sceneX(face.x,reverse)+settings.headX+(this.mode==='rage'?Math.sin(t*.06)*3:0),y:height+settings.headY+bob};
     }
 
     attach() {
@@ -258,7 +264,8 @@
         const dx=event.clientX-gesture.clientX,dy=event.clientY-gesture.clientY;
         if (Math.hypot(dx,dy)<4&&!gesture.dragged) return;
         gesture.dragged=true;
-        this.options.moveHead(gesture.headX+dx/gesture.factor,gesture.headY+dy/gesture.factor,false);
+        const cos=Math.cos(gesture.turn),sin=Math.sin(gesture.turn);
+        this.options.moveHead(gesture.headX+(dx*cos+dy*sin)/gesture.factor,gesture.headY+(dy*cos-dx*sin)/gesture.factor,false);
       };
       canvas.addEventListener('contextmenu',event=>event.preventDefault());
       canvas.addEventListener('pointerdown',event=>{
@@ -267,17 +274,22 @@
         const time=performance.now();
         const head=this.headPoint(time);
         const settings=this.settings;
-        const scale=settings.headScale/100;
+        const center=sceneX(face.x,settings.orientation==='reverse');
+        const turn=petTurn(this.private?'privacy':this.mode,time);
+        const cos=Math.cos(turn),sin=Math.sin(turn);
+        const x=point.x-center,y=point.y-bodyPivot;
+        const hit={x:center+x*cos+y*sin,y:bodyPivot+y*cos-x*sin};
+        const scale=petScale*settings.headScale/100;
         const avatar=this.avatarFrames?.[0];
         const onHead=avatar?(()=>{
           const {w,h}=avatarSize(avatar.image);
-          const padding=settings.avatarOutline+4;
-          return Math.abs(point.x-head.x)<=w*scale/2+padding &&
-            Math.abs(point.y-head.y+5*scale)<=h*scale/2+padding;
-        })():Math.hypot((point.x-head.x)/85,(point.y-head.y+8)/76)<scale;
+          const padding=settings.avatarOutline*petScale+4;
+          return Math.abs(hit.x-head.x)<=w*scale/2+padding &&
+            Math.abs(hit.y-head.y+5*scale)<=h*scale/2+padding;
+        })():Math.hypot((hit.x-head.x)/85,(hit.y-head.y+8*scale)/76)<scale;
         if (!onHead&&!this.options.overlay) return;
         gesture={id:event.pointerId,type:onHead?(settings.headLocked?'pet':'head'):'window',
-          pet:settings.pet,headX:settings.headX,headY:settings.headY,factor:this.layout.factor,
+          pet:settings.pet,headX:settings.headX,headY:settings.headY,factor:this.layout.factor,turn,
           clientX:event.clientX,clientY:event.clientY,screenX:event.screenX,screenY:event.screenY,
           walk:0,last:point,start:time};
         canvas.setPointerCapture(event.pointerId);
@@ -339,7 +351,7 @@
       }
       if (this.mode==='rage' && t>=this.nextBeat && !this.private) {
         this.nextBeat=t+69;
-        this.strike(randomKeys[Math.floor(Math.random()*randomKeys.length)],t,false);
+        this.strike(randomKeys[Math.floor(Math.random()*randomKeys.length)],t,false,this.rageAudible);
       }
       for (const [code,hit] of this.hits) if (t-hit.t>355) this.hits.delete(code);
       this.bubbles=this.bubbles.filter(bubble=>t-bubble.t<720);
@@ -355,15 +367,25 @@
       const c=this.ctx;
       const settings=this.settings;
       const mode=this.private?'privacy':this.mode;
+      const board=this.keyboard;
       const headPos=this.headPoint(t);
       const center=sceneX(face.x,reverse);
-      const mouse={x:sceneX(mouseHome.x+this.mouse.x,reverse),y:mouseHome.y+(reverse?-this.mouse.y:this.mouse.y)};
-      const petMovement=mode==='roll'?Math.sin(t*.012)*.22:mode==='tickle'?Math.sin(t*.026)*.065:0;
+      const mouse={x:sceneX(mouseHome.x,reverse)+this.mouse.x,y:mouseHome.y+this.mouse.y};
+      const petMovement=petTurn(mode,t);
+      const rotatePet=()=>{
+        c.translate(center,bodyPivot);c.rotate(petMovement);c.translate(-center,-bodyPivot);
+      };
+      const guinea=p.kind==='guinea';
+      const shoulderY=guinea?192:182;
+      const shoulderSpan=(guinea?58:46)*petScale;
+      const headScale=petScale*settings.headScale/100;
       oval(c,270,330,241,15,'#17112468',null);
-      c.save();c.translate(center,208);c.rotate(petMovement);c.translate(-center,-208);
+      c.save();rotatePet();
+      c.translate(center,bodyPivot);c.scale(petScale,petScale);c.translate(-center,-bodyPivot);
       body(c,p,settings.pet,center,reverse);
+      c.restore();
       const gear=equipment(settings);
-      this.drawBoard(c,gear,reverse);
+      this.drawBoard(c,gear,board,reverse);
       this.drawMouse(c,gear,mouse,reverse,t);
       const active=[...this.hits.values()].reverse();
       const leaning = t-this.mouse.time<480 || t < (this.buttons.get('left')??0) || t < (this.buttons.get('right')??0) || t < (this.buttons.get('wheel')??0);
@@ -375,47 +397,56 @@
       contacts[mouseSide]={x:mouseRest+(mouse.x-mouseRest)*reach,y:239+(mouse.y-250)*reach};
       contacts[1-mouseSide]={x:sceneX(154,reverse),y:240};
       const assigned = [false,false];
-      for (const {key,t:beat} of active) {
-        const point = keyPoint(key,reverse);
+      for (const {key:hit,t:beat} of active) {
+        const key=board.byCode.get(hit.code);
+        if (!key) continue;
+        const point = keyPoint(board,key,reverse);
         point.y-=1.5+Math.sin(Math.min((t-beat)/85,1)*Math.PI)*10;
-        let side = point.x<boardLeft(reverse)+board.w/2 ? 0 : 1;
+        let side = point.x<boardLeft(board,reverse)+board.w/2 ? 0 : 1;
         if (assigned[side]) side = 1-side;
         if (assigned[side] || (side===mouseSide && leaning && mode!=='rage' && assigned[1-mouseSide])) continue;
         contacts[side] = point;
         assigned[side] = true;
       }
       if (mode==='privacy') {
-        const eyeDistance=(p.kind==='guinea'&&!this.avatarFrames?.length?38:29)*settings.headScale/100;
+        const eyeDistance=(guinea&&!this.avatarFrames?.length?38:29)*headScale;
         contacts[0]={x:headPos.x-eyeDistance,y:headPos.y-5};
         contacts[1]={x:headPos.x+eyeDistance,y:headPos.y-5};
       }
       if (mode==='happy' || mode==='tickle' || mode==='roll') {
-        contacts[0]={x:headPos.x-62,y:headPos.y+28+Math.sin(t*.016)*7};
-        contacts[1]={x:headPos.x+63,y:headPos.y+24-Math.sin(t*.016)*7};
+        contacts[0]={x:headPos.x-62*headScale,y:headPos.y+28*headScale+Math.sin(t*.016)*7};
+        contacts[1]={x:headPos.x+63*headScale,y:headPos.y+24*headScale-Math.sin(t*.016)*7};
       }
 
-      const drawArms=()=>contacts.forEach(({x,y},side)=>{
-        const start=center+(side===0?-56:57);
-        const arm=k=>{k.moveTo(start,194);k.quadraticCurveTo(start+(x-start)*.34,223,x,y);};
-        line(c,arm,ink,23);
-        line(c,arm,gradient(c,start,192,x,y,mix(p.fur,p.light,.23),p.shade),15);
-      });
-      if (mode!=='privacy') drawArms();
+      c.save();rotatePet();
+      c.save();c.translate(center,shoulderY);c.scale(petScale,petScale);
+      accessory(c,settings.accessory,0,0);
+      c.restore();
       c.save();
       c.translate(headPos.x,headPos.y);
       c.rotate(mode==='rage'?Math.sin(t*.021)*.045:petMovement*.5);
-      c.scale(settings.headScale/100,settings.headScale/100);
+      c.scale(headScale,headScale);
       if (this.avatarFrames?.length) this.drawAvatar(c,mode,t);
       else head(c,p,mode,t,settings.pet);
       c.restore();
-      accessory(c,settings.accessory,center,p.kind==='guinea'?207:188);
-      if (mode==='privacy') drawArms();
-      contacts.forEach(({x,y},side)=>paw(c,p,x,y,mode==='privacy'?(side===0?-.24:.24):0));
+      contacts.forEach(({x,y},side)=>{
+        const start=center+(side===0?-shoulderSpan:shoulderSpan);
+        const arm=k=>{k.moveTo(start,shoulderY);k.quadraticCurveTo(start+(x-start)*.34,shoulderY+29,x,y);};
+        line(c,arm,ink,23*petScale);
+        line(c,arm,gradient(c,start,shoulderY,x,y,mix(p.fur,p.light,.23),p.shade),15*petScale);
+      });
+      contacts.forEach(({x,y},side)=>{
+        c.save();c.translate(x,y);c.scale(petScale,petScale);
+        paw(c,p,0,0,mode==='privacy'?(side===0?-.24:.24):0);
+        c.restore();
+      });
       c.restore();
 
-      for (const {key,t:start} of this.bubbles) {
+      for (const {key:hit,t:start} of this.bubbles) {
+        const key=board.byCode.get(hit.code);
+        if (!key) continue;
         const age=(t-start)/720;
-        const point=keyPoint(key,reverse);
+        const point=keyPoint(board,key,reverse);
         c.save();
         c.globalAlpha=1-age*age;
         c.font='bold 16px system-ui';
@@ -428,8 +459,8 @@
         c.fillText(key.label,point.x,y);
         c.restore();
       }
-      if (mode==='rage' && settings.message.trim()) this.label(c,settings.message,headPos.x,Math.max(5,headPos.y-83*settings.headScale/100),'#fff2d8');
-      if (mode==='privacy') this.label(c,'隐私模式',headPos.x,Math.max(5,headPos.y-80*settings.headScale/100),'#e4d6ff');
+      if (mode==='rage' && settings.message.trim()) this.label(c,settings.message,headPos.x,Math.max(5,headPos.y-83*headScale),'#fff2d8');
+      if (mode==='privacy') this.label(c,'隐私模式',headPos.x,Math.max(5,headPos.y-80*headScale),'#e4d6ff');
       if (mode==='happy' || mode==='tickle' || mode==='roll') {
         c.fillStyle='#ffafcd';
         c.font='bold 24px system-ui';
@@ -483,10 +514,21 @@
       c.drawImage(frame.image,x,y,w,h);
     }
 
-    drawBoard(c,gear,reverse) {
-      const {y,w,h}=board;
-      const x=boardLeft(reverse);
+    drawBoard(c,gear,board,reverse) {
+      const {y,w,h,caseDepth}=board;
+      const x=boardLeft(board,reverse);
+      const angular=gear.detail==='esports';
       const shell=(padding,offset)=>k=>{
+        if (angular) {
+          k.moveTo(x+24+padding,y+padding+offset);
+          k.lineTo(x+w-24-padding,y+padding+offset);
+          k.lineTo(x+w-4-padding,y+h+offset-padding-9);
+          k.lineTo(x+w-18-padding,y+h+offset-padding);
+          k.lineTo(x+18+padding,y+h+offset-padding);
+          k.lineTo(x+4+padding,y+h+offset-padding-9);
+          k.closePath();
+          return;
+        }
         k.moveTo(x+25+padding,y+padding+offset);
         k.lineTo(x+w-25-padding,y+padding+offset);
         k.quadraticCurveTo(x+w-15-padding,y+padding+offset,x+w-12-padding,y+padding+offset+10);
@@ -499,39 +541,53 @@
         k.closePath();
       };
       const edge=mix(gear.case,ink,.48);
-      oval(c,x+w/2,y+h+7,w*.53,9,'#16111f40',null);
-      shape(c,shell(0,7),gradient(c,x,y+h-5,x,y+h+10,gear.case,edge),edge,2.8);
+      oval(c,x+w/2,y+h+caseDepth,w*.53,9,'#16111f40',null);
+      shape(c,shell(0,caseDepth),gradient(c,x,y+h-5,x,y+h+caseDepth+3,gear.case,edge),edge,caseDepth===3?1.6:2.8);
       shape(c,shell(0,0),gradient(c,x,y,x,y+h,mix(gear.rim,'#fff1da',.21),gear.case),edge,2.3);
       shape(c,shell(4,0),gear.deck,null);
       line(c,k=>{k.moveTo(x+15,y+h-1);k.lineTo(x+w-15,y+h-1);},mix(gear.rim,'#fff7e9',.35),1.45);
-      line(c,k=>{k.moveTo(x+21,y+h+4);k.lineTo(x+w-21,y+h+4);},mix(gear.case,gear.rim,.41),1.1);
-      for (const key of (reverse?reverseKeys:keys)) {
+      const rimY=y+h+caseDepth*.58;
+      if (gear.detail==='tech'||angular) {
+        for (const [start,end] of [[.07,.29],[.35,.65],[.71,.93]]) {
+          line(c,k=>{k.moveTo(x+w*start,rimY);k.lineTo(x+w*end,rimY);},
+            angular&&start===.35?gear.glow:gear.accent,caseDepth===3?1:1.9);
+        }
+      } else {
+        line(c,k=>{k.moveTo(x+21,rimY);k.lineTo(x+w-21,rimY);},mix(gear.case,gear.rim,.56),1.1);
+      }
+      for (const key of (reverse?board.reverseKeys:board.keys)) {
         const lit=this.hits.has(key.code);
-        const lift=lit?.1:-1.65;
+        const lift=lit?.1:caseDepth===3?-.6:-1.65;
         const special=['Escape','Enter','Space','NumpadEnter'].includes(key.code);
         const plain=/^(Key|Digit|Numpad[0-9]|F[0-9])/.test(key.code);
         const colors=capPalette(lit?gear.glow:special?gear.accent:plain?gear.main:gear.mods);
-        shape(c,keyPath(key,reverse,.08,.92),colors.wall,null);
-        shape(c,keyPath(key,reverse,.58,lift),colors.top,colors.rim,lit?1.25:.55);
-        const point=keyPoint(key,reverse);
+        shape(c,keyPath(board,key,reverse,.08,caseDepth===3?.38:.92),colors.wall,null);
+        shape(c,keyPath(board,key,reverse,.53,lift),colors.top,colors.rim,lit?1.25:.55);
+        const point=keyPoint(board,key,reverse);
         c.save();
         c.translate(point.x,point.y+lift);
         if (reverse) c.rotate(Math.PI);
         c.textAlign='center';c.textBaseline='middle';
-        c.fillStyle='#4b3741';
-        c.font=(key.label.length>2?'650 5.6px':'700 6.2px')+' system-ui';
+        c.fillStyle=lit||special?'#4b3741':gear.legend??'#4b3741';
+        c.font=(key.h<5?'700 3.6px':key.label.length>4?'650 4.5px':key.label.length>2?'650 5.2px':'700 6.1px')+' system-ui';
         c.fillText(key.label,0,.35);
         c.restore();
       }
       if (this.private) {
         shape(c,shell(4,0),gradient(c,x,y,x,y+h,'#6c5680','#463655'),ink,2.4);
         c.fillStyle='#efe0ff';c.textAlign='center';c.font='600 14px system-ui';
-        c.fillText('键盘已遮挡',x+w/2,y+49);
+        c.fillText('键盘已遮挡',x+w/2,y+h*.56);
       }
     }
 
     drawMouse(c,gear,point,reverse,t) {
       const shell=k=>{
+        if (gear.detail==='esports') {
+          k.moveTo(-13,-37);k.lineTo(14,-37);k.lineTo(23,-27);k.lineTo(28,17);
+          k.lineTo(20,28);k.lineTo(9,35);k.lineTo(-10,35);k.lineTo(-22,27);
+          k.lineTo(-28,17);k.lineTo(-23,-25);k.closePath();
+          return;
+        }
         k.moveTo(-20,-28);k.bezierCurveTo(-16,-43,16,-43,21,-28);
         k.bezierCurveTo(25,-17,30,11,25,23);
         k.bezierCurveTo(19,39,-16,41,-24,23);
@@ -561,9 +617,21 @@
       round(c,-5.5,-29,11,22,5.5,gear.case,edge,1);
       round(c,-3.6,-26,7.2,15,3.6,lit('wheel')?gear.glow:gear.accent,null);
       for (const offset of [-22,-18,-14]) line(c,k=>{k.moveTo(-1.8,offset);k.lineTo(1.8,offset);},gear.main,.75);
-      oval(c,0,16,2.8,3.3,mix(gear.main,gear.accent,.45),null,0,-.13);
-      oval(c,-4,20,2.2,2.2,mix(gear.main,gear.accent,.45),null);
-      oval(c,4,20,2.2,2.2,mix(gear.main,gear.accent,.45),null);
+      if (gear.detail==='tech'||gear.detail==='esports') {
+        for (const side of [-1,1]) line(c,k=>{
+          k.moveTo(side*22,5);k.lineTo(side*19,19);k.lineTo(side*12,26);
+        },side===1&&gear.detail==='esports'?gear.glow:gear.accent,1.7);
+      } else if (gear.detail==='pink'||gear.detail==='cute') {
+        shape(c,k=>{
+          k.moveTo(0,24);k.bezierCurveTo(-19,13,-6,6,0,15);
+          k.bezierCurveTo(6,6,19,13,0,24);k.closePath();
+        },mix(gear.main,gear.accent,.4),mix(gear.case,gear.main,.4),.85);
+      } else {
+        const spot=mix(gear.main,gear.accent,.45);
+        oval(c,0,16,2.8,3.3,spot,null,0,-.13);
+        oval(c,-4,20,2.2,2.2,spot,null);
+        oval(c,4,20,2.2,2.2,spot,null);
+      }
       c.restore();
     }
 

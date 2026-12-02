@@ -14,7 +14,21 @@
     shape(ctx,c=>c.ellipse(x,y,rx,ry,angle,0,Math.PI*2),fill,stroke,width);
   }
   function round(ctx,x,y,w,h,r,fill,stroke=null,width=2) {
-    shape(ctx,c=>c.roundRect(x,y,w,h,r),fill,stroke,width);
+    shape(ctx,c=>{
+      if (typeof c.roundRect==='function') {
+        c.roundRect(x,y,w,h,r);
+        return;
+      }
+      // Older Android WebViews lack roundRect. Keep drawing with the same corner radius.
+      const radius=Math.min(r,w/2,h/2);
+      const right=x+w,bottom=y+h;
+      c.moveTo(x+radius,y);
+      c.arcTo(right,y,right,bottom,radius);
+      c.arcTo(right,bottom,x,bottom,radius);
+      c.arcTo(x,bottom,x,y,radius);
+      c.arcTo(x,y,right,y,radius);
+      c.closePath();
+    },fill,stroke,width);
   }
   function line(ctx,path,color=ink,width=2) { shape(ctx,path,null,color,width); }
 
