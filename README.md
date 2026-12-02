@@ -43,6 +43,8 @@ npm run dist
 
 桌面包输出到 `dist/`。默认本地打包的 macOS 构建使用临时签名，Windows 使用无发布者签名的安装包。正式分发可配置对应的平台签名和 macOS 公证。
 
+在 Linux 上可用 `npm run dist -- --linux deb` 单独打包 Debian 安装包。在 Debian、Ubuntu 或统信 UOS 桌面打开终端，进入下载目录后用 `sudo apt install ./cyberpet_3.0.8_amd64.deb` 安装对应架构的包。安装后可从应用菜单启动 Cyberpet。
+
 Android 使用 JDK 17、Gradle 8.11.1、Android SDK 35 和 Build Tools 35.0.0。在 Android Studio 打开 `android/`，或从项目根目录运行：
 
 ```sh
