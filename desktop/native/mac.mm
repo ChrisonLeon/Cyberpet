@@ -211,7 +211,7 @@ void probeFocus(const char* code=nullptr) {
     const auto now=Clock::now();
     const auto foreground=NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier;
     const bool secureInput=IsSecureEventInputEnabled();
-    if (code && (secureInput || foreground<=0 || foreground==getpid())) return;
+    if (code && (secureInput || foreground==getpid())) return;
     if (!code) {
         if (focusPollPending) return;
         focusPollPending=true;

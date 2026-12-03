@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using System.Windows.Automation;
@@ -9,7 +10,9 @@ internal static class Program
     private static readonly Hook KeyboardHook = Keyboard;
     private static readonly Hook MouseHook = Mouse;
     private static readonly object OutputLock = new();
-    private static readonly Channel<Signal> Signals = Channel.CreateBounded<Signal>(
+    private static readonly Channel<Signal> Keys = Channel.CreateBounded<Signal>(
+        new BoundedChannelOptions(48) { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest });
+    private static readonly Channel<Signal> Pointer = Channel.CreateBounded<Signal>(
         new BoundedChannelOptions(48) { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest });
     private static readonly HashSet<uint> Pressed = [];
     private static readonly Dictionary<uint, string> OtherKeys = new()
@@ -31,8 +34,14 @@ internal static class Program
     private static Point? lastPoint;
     private static long lastMove;
     private static int dx, dy;
-    private static bool privacy;
+    private static uint ownerPid;
+    private static int keyboardSeen, mouseSeen, keyboardFeedback;
+    private static FocusState? lastFocus;
+    private static (Focus Target, long At)? knownPassword;
+    private static (Focus Target, Task<FocusState> Result)? pendingFocus;
 
+    private enum FocusState { Local, Unknown, Clear, Protected }
+    private enum KeyboardFeedback { None, Exact, Protected }
     private readonly record struct Signal(string Type, string Name, bool Active, int X, int Y, Focus Focus, long At);
     private readonly record struct Focus(IntPtr Window, IntPtr Control, uint Pid);
     [StructLayout(LayoutKind.Sequential)] private record struct Point(int X, int Y);
@@ -80,6 +89,10 @@ internal static class Program
     private static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
     [DllImport("user32")]
     private static extern bool GetGUIThreadInfo(uint thread, ref GuiThread info);
+    [DllImport("user32", CharSet=CharSet.Unicode, ExactSpelling=true, EntryPoint="GetClassNameW")]
+    private static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
+    [DllImport("user32", SetLastError=true, EntryPoint="GetWindowLongW")]
+    private static extern int GetWindowLong(IntPtr window, int index);
     [DllImport("kernel32", EntryPoint="GetModuleHandleW")]
     private static extern IntPtr GetModuleHandle(IntPtr name);
 
@@ -94,36 +107,91 @@ internal static class Program
         if (window == IntPtr.Zero) return default;
         var thread = GetWindowThreadProcessId(window, out var pid);
         var gui = new GuiThread { Size = (uint)Marshal.SizeOf<GuiThread>() };
-        return thread != 0 && GetGUIThreadInfo(thread, ref gui) ? new(window, gui.Focus, pid) : default;
+        return new(window,thread != 0 && GetGUIThreadInfo(thread, ref gui) ? gui.Focus : IntPtr.Zero,pid);
     }
 
-    private static bool? IsPrivate(Focus focus)
+    private static bool? StandardEditPassword(Focus focus)
     {
-        if (focus.Window == IntPtr.Zero || focus.Control == IntPtr.Zero || focus.Pid == 0) return null;
+        if (focus.Control == IntPtr.Zero) return null;
+        GetWindowThreadProcessId(focus.Control, out var pid);
+        if (pid != focus.Pid) return null;
+        var name = new StringBuilder(32);
+        if (GetClassName(focus.Control, name, name.Capacity) == 0 ||
+            !name.ToString().Equals("Edit", StringComparison.OrdinalIgnoreCase)) return null;
+        var style = GetWindowLong(focus.Control, -16); // GWL_STYLE
+        if (style == 0 && Marshal.GetLastPInvokeError() != 0) return null;
+        return (style & 0x20) != 0; // ES_PASSWORD
+    }
+
+    private static FocusState ReadFocus(Focus focus)
+    {
+        if (focus.Window == IntPtr.Zero || focus.Pid == 0) return FocusState.Unknown;
+        if (focus.Pid == ownerPid) return FocusState.Local;
+        bool? password;
         try
         {
-            var target = AutomationElement.FocusedElement;
-            if (target is null || target.Current.ProcessId != focus.Pid || !target.Current.HasKeyboardFocus) return null;
-            if (target.GetCurrentPropertyValue(AutomationElement.IsPasswordProperty, true) is not bool isPassword) return null;
-            if (!isPassword)
+            password = StandardEditPassword(focus);
+            if (password is null)
             {
-                var controlType = target.Current.ControlType;
-                if (controlType == ControlType.Custom || controlType == ControlType.Window || controlType == ControlType.Pane)
-                    return null;
+                // Get the focused element and its metadata together to avoid multiple cross-process round trips.
+                var request = new CacheRequest { AutomationElementMode = AutomationElementMode.None };
+                request.Add(AutomationElement.ProcessIdProperty);
+                request.Add(AutomationElement.HasKeyboardFocusProperty);
+                request.Add(AutomationElement.IsPasswordProperty);
+                using (request.Activate())
+                {
+                    var target = AutomationElement.FocusedElement;
+                    if (target is not null && target.Cached.ProcessId == focus.Pid && target.Cached.HasKeyboardFocus &&
+                        target.GetCachedPropertyValue(AutomationElement.IsPasswordProperty, true) is bool isPassword)
+                        password = isPassword;
+                }
             }
-            return focus == Foreground() ? isPassword : null;
         }
-        catch (Exception) { return null; }
+        catch (Exception) { return FocusState.Unknown; }
+        if (focus != Foreground()) return FocusState.Unknown;
+        return password switch { true => FocusState.Protected, false => FocusState.Clear, _ => FocusState.Unknown };
     }
 
-    private static bool? PublishPrivacy(Focus focus)
+    private static FocusState FocusWithinBudget(Focus focus)
     {
-        var state = IsPrivate(focus);
-        var active = state == true;
-        if (privacy != active)
+        if (knownPassword is { } password &&
+            (password.Target != focus || Environment.TickCount64 - password.At >= 200)) knownPassword = null;
+        if (focus.Pid == ownerPid && ownerPid != 0) return FocusState.Local;
+        if (focus.Window == IntPtr.Zero || focus.Pid == 0) return FocusState.Unknown;
+        if (pendingFocus is { } pending)
         {
-            privacy = active;
-            Emit(new { type = "privacy", active });
+            if (!pending.Result.IsCompleted)
+                return knownPassword is not null ? FocusState.Protected : FocusState.Unknown;
+            // Keep a recently confirmed password while another check is pending.
+            if (pending.Target == focus && pending.Result.IsCompletedSuccessfully && pending.Result.Result == FocusState.Protected)
+                knownPassword = (focus,Environment.TickCount64);
+        }
+        var query = Task.Run(() => ReadFocus(focus));
+        pendingFocus = (focus, query);
+        if (Task.WaitAny([query], 60) == 0)
+        {
+            pendingFocus = null;
+            var state = query.IsCompletedSuccessfully ? query.Result : FocusState.Unknown;
+            knownPassword = state == FocusState.Protected ? (focus,Environment.TickCount64) : null;
+            return state;
+        }
+        return knownPassword is not null ? FocusState.Protected : FocusState.Unknown;
+    }
+
+    private static FocusState PublishFocus(Focus focus)
+    {
+        var state = FocusWithinBudget(focus);
+        if (state != lastFocus)
+        {
+            lastFocus = state;
+            var reason = state switch
+            {
+                FocusState.Local => "local",
+                FocusState.Protected => "protectedField",
+                FocusState.Clear => "clear",
+                _ => "focusUnknown"
+            };
+            Emit(new { type = "privacy", active = state == FocusState.Protected, reason });
         }
         return state;
     }
@@ -147,12 +215,17 @@ internal static class Program
             if ((entry.Flags & 0x10) == 0)
             {
                 if ((entry.Flags & 0x80) != 0) Pressed.Remove(scan);
-                else if (Pressed.Add(scan) && KeyName(scan) is { } key &&
-                         !Pressed.Overlaps([0x1d,0x11d,0x38,0x138,0x15b,0x15c]))
+                else
                 {
+                    var firstPress = Pressed.Add(scan);
                     var focus = Foreground();
-                    if (focus.Control != IntPtr.Zero)
-                        Signals.Writer.TryWrite(new("key", key, true, 0, 0, focus, Environment.TickCount64));
+                    if (focus.Pid == 0 || focus.Pid != ownerPid)
+                    {
+                        Interlocked.Exchange(ref keyboardSeen, 1);
+                        if (focus.Window != IntPtr.Zero && firstPress && KeyName(scan) is { } key &&
+                            !Pressed.Overlaps([0x1d,0x11d,0x38,0x138,0x15b,0x15c]))
+                            Keys.Writer.TryWrite(new("key", key, true, 0, 0, focus, Environment.TickCount64));
+                    }
                 }
             }
         }
@@ -166,6 +239,7 @@ internal static class Program
             var entry = Marshal.PtrToStructure<MouseEvent>(data);
             if ((entry.Flags & 1) == 0)
             {
+                Interlocked.Exchange(ref mouseSeen, 1);
                 var value = message.ToInt32();
                 var now = Environment.TickCount64;
                 if (value == 0x200)
@@ -178,7 +252,7 @@ internal static class Program
                     lastPoint = entry.Position;
                     if (now - lastMove >= 16)
                     {
-                        Signals.Writer.TryWrite(new("move", "", true, dx, dy, default, now));
+                        Pointer.Writer.TryWrite(new("move", "", true, dx, dy, default, now));
                         dx = dy = 0;
                         lastMove = now;
                     }
@@ -186,57 +260,91 @@ internal static class Program
                 else if (value is 0x201 or 0x202 or 0x204 or 0x205 or 0x20a or 0x20e)
                 {
                     var button = value is 0x201 or 0x202 ? "left" : value is 0x204 or 0x205 ? "right" : "wheel";
-                    Signals.Writer.TryWrite(new("button", button, value is not (0x202 or 0x205), 0, 0, default, now));
+                    Pointer.Writer.TryWrite(new("button", button, value is not (0x202 or 0x205), 0, 0, default, now));
                 }
             }
         }
         return Next(IntPtr.Zero, code, message, data);
     }
 
-    private static void Work()
+    private static void WorkKeys()
     {
-        Emit(new { type = "backend", mode = "ready" });
         long lastPrivacy = 0;
         while (true)
         {
             var now = Environment.TickCount64;
+            if (Keys.Reader.TryRead(out var signal))
+            {
+                if (now - signal.At < 250 && signal.Focus == Foreground())
+                {
+                    var state = PublishFocus(signal.Focus);
+                    lastPrivacy = Environment.TickCount64;
+                    if (lastPrivacy - signal.At < 250 && signal.Focus.Pid != 0 && signal.Focus == Foreground())
+                    {
+                        if (state is FocusState.Clear or FocusState.Unknown)
+                        {
+                            Emit(new { type = "key", code = signal.Name });
+                            Interlocked.Exchange(ref keyboardFeedback, (int)KeyboardFeedback.Exact);
+                        }
+                        else if (state == FocusState.Protected)
+                            Interlocked.Exchange(ref keyboardFeedback, (int)KeyboardFeedback.Protected);
+                    }
+                }
+                continue;
+            }
             if (now - lastPrivacy >= 125)
             {
-                PublishPrivacy(Foreground());
-                lastPrivacy = now;
+                PublishFocus(Foreground());
+                lastPrivacy = Environment.TickCount64;
             }
-            if (!Signals.Reader.TryRead(out var signal))
+            Thread.Sleep(8);
+        }
+    }
+
+    private static void WorkPointer()
+    {
+        var previous = (Keyboard: 0, Mouse: 0, Feedback: 0);
+        while (true)
+        {
+            var observed = (Keyboard: Volatile.Read(ref keyboardSeen), Mouse: Volatile.Read(ref mouseSeen),
+                Feedback: Volatile.Read(ref keyboardFeedback));
+            if (observed != previous)
+            {
+                previous = observed;
+                var feedback = (KeyboardFeedback)observed.Feedback switch
+                {
+                    KeyboardFeedback.Exact => "exact",
+                    KeyboardFeedback.Protected => "protected",
+                    _ => ""
+                };
+                Emit(new { type = "inputActivity", keyboard = observed.Keyboard != 0, mouse = observed.Mouse != 0, feedback });
+            }
+            if (!Pointer.Reader.TryRead(out var signal))
             {
                 Thread.Sleep(8);
                 continue;
             }
-            if (signal.Type == "key")
-            {
-                if (now - signal.At < 140 && signal.Focus == Foreground() && PublishPrivacy(signal.Focus) == false &&
-                    Environment.TickCount64 - signal.At < 140)
-                    Emit(new { type = "key", code = signal.Name });
-            }
-            else if (signal.Type == "move") Emit(new { type = "move", dx = signal.X, dy = signal.Y });
+            if (signal.Type == "move") Emit(new { type = "move", dx = signal.X, dy = signal.Y });
             else Emit(new { type = "button", name = signal.Name, active = signal.Active });
         }
     }
 
-    private static int Main()
+    private static int Main(string[] args)
     {
+        if (args.Length == 1) uint.TryParse(args[0], out ownerPid);
         var module = GetModuleHandle(IntPtr.Zero);
         var keyboard = SetHook(13, KeyboardHook, module, 0);
+        var keyboardError = keyboard == IntPtr.Zero ? Marshal.GetLastPInvokeError() : 0;
         var mouse = SetHook(14, MouseHook, module, 0);
-        if (keyboard == IntPtr.Zero || mouse == IntPtr.Zero)
-        {
-            if (keyboard != IntPtr.Zero) Unhook(keyboard);
-            if (mouse != IntPtr.Zero) Unhook(mouse);
-            Emit(new { type = "backend", mode = "denied" });
-            return 1;
-        }
-        new Thread(Work) { IsBackground = true }.Start();
+        var mouseError = mouse == IntPtr.Zero ? Marshal.GetLastPInvokeError() : 0;
+        Emit(new { type = "backend", mode = keyboard != IntPtr.Zero ? "ready" : mouse != IntPtr.Zero ? "mouse" : "denied",
+            keyboard = keyboard != IntPtr.Zero, mouse = mouse != IntPtr.Zero, keyboardError, mouseError });
+        if (keyboard == IntPtr.Zero && mouse == IntPtr.Zero) return 1;
+        if (keyboard != IntPtr.Zero) new Thread(WorkKeys) { IsBackground = true }.Start();
+        new Thread(WorkPointer) { IsBackground = true }.Start();
         while (GetMessage(out var message, IntPtr.Zero, 0, 0) > 0) DispatchMessage(ref message);
-        Unhook(keyboard);
-        Unhook(mouse);
+        if (keyboard != IntPtr.Zero) Unhook(keyboard);
+        if (mouse != IntPtr.Zero) Unhook(mouse);
         return 0;
     }
 }

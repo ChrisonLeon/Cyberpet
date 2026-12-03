@@ -22,7 +22,6 @@ public final class PetKeyboard extends InputMethodService {
     private LinearLayout keyboard;
     private boolean symbols,shift,caps;
     private long lastShift;
-    private PetState.Focus editor=PetState.Focus.UNAVAILABLE;
 
     static boolean passwordType(int type) {
         int group=type&InputType.TYPE_MASK_CLASS;
@@ -34,13 +33,11 @@ public final class PetKeyboard extends InputMethodService {
     private static PetState.Focus classify(EditorInfo info) {
         if (info==null || (info.inputType&InputType.TYPE_MASK_CLASS)==InputType.TYPE_NULL) return PetState.Focus.UNKNOWN;
         if (passwordType(info.inputType)) return PetState.Focus.PRIVATE;
-        if ((info.imeOptions&EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING)!=0) return PetState.Focus.RESTRICTED;
         return PetState.Focus.SAFE;
     }
     @Override public void onStartInput(EditorInfo info,boolean restarting) {
         super.onStartInput(info,restarting);
-        editor=classify(info);
-        PetState.ime(editor);
+        PetState.ime(classify(info));
         if (!restarting) {
             symbols=(info!=null && ((info.inputType&InputType.TYPE_MASK_CLASS)==InputType.TYPE_CLASS_NUMBER ||
                 (info.inputType&InputType.TYPE_MASK_CLASS)==InputType.TYPE_CLASS_PHONE));
@@ -50,13 +47,11 @@ public final class PetKeyboard extends InputMethodService {
     }
     @Override public void onStartInputView(EditorInfo editorInfo,boolean restarting) {
         super.onStartInputView(editorInfo,restarting);
-        editor=classify(editorInfo);
-        PetState.ime(editor);
+        PetState.ime(classify(editorInfo));
         draw();
     }
     @Override public void onFinishInput() {
-        editor=PetState.Focus.UNAVAILABLE;
-        PetState.ime(editor);
+        PetState.ime(PetState.Focus.UNAVAILABLE);
         super.onFinishInput();
     }
     @Override public void onDestroy() {
@@ -120,7 +115,7 @@ public final class PetKeyboard extends InputMethodService {
     }
 
     private void toggleShift() {
-        PetState.key("ShiftLeft",true);
+        PetState.key("ShiftLeft");
         long time=android.os.SystemClock.uptimeMillis();
         if (caps) {caps=false;shift=false;}
         else if (shift && time-lastShift<390) {caps=true;shift=false;}
@@ -130,19 +125,18 @@ public final class PetKeyboard extends InputMethodService {
     }
     private void type(String text,String code) {
         InputConnection connection=getCurrentInputConnection();
-        boolean feedback=editor==PetState.Focus.SAFE;
-        if (connection!=null && connection.commitText(text,1) && feedback) PetState.key(code,true);
+        PetState.key(code);
+        if (connection!=null) connection.commitText(text,1);
         if (shift && !caps) {shift=false;draw();}
     }
     private void backspace() {
         InputConnection connection=getCurrentInputConnection();
-        boolean feedback=editor==PetState.Focus.SAFE;
-        if (connection!=null && (connection.deleteSurroundingTextInCodePoints(1,0)||connection.deleteSurroundingText(1,0)) && feedback)
-            PetState.key("Backspace",true);
+        PetState.key("Backspace");
+        if (connection!=null && !connection.deleteSurroundingTextInCodePoints(1,0)) connection.deleteSurroundingText(1,0);
     }
     private void enter() {
         InputConnection connection=getCurrentInputConnection();
-        boolean feedback=editor==PetState.Focus.SAFE;
-        if (connection!=null && (sendDefaultEditorAction(true)||connection.commitText("\n",1)) && feedback) PetState.key("Enter",true);
+        PetState.key("Enter");
+        if (connection!=null && !sendDefaultEditorAction(true)) connection.commitText("\n",1);
     }
 }

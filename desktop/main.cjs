@@ -167,7 +167,7 @@ function stopHelper() {
 }
 function sendInput(recipient,event,local=false) {
   if (event?.type==='key'&&lookup(event.code)) {
-    send(recipient,{type:'key',code:event.code,local});
+    send(recipient,{type:'key',code:event.code,local,rage:!local||event.rage!==false});
   }
   if (event?.type==='move'&&Number.isFinite(event.dx)&&Number.isFinite(event.dy)) {
     send(recipient,{type:'move',dx:clamp(event.dx,-200,200),dy:clamp(event.dy,-200,200),local});
@@ -189,8 +189,9 @@ function inputEvent(event) {
   const recipient=pet?.isVisible()?pet:panel?.isVisible()?panel:null;
   if (!recipient) return;
   if (event.type==='key') {
-    if (mode==='global'&&!privacy&&!focused) sendInput(recipient,event);
-  } else if ((mode==='global'||mode==='mouse')&&!cursorInside(focused)) {
+    if (mode!=='global'||privacy||focused) return;
+    sendInput(recipient,event);
+  } else if (!privacy&&(mode==='global'||mode==='mouse')&&!cursorInside(focused)) {
     sendInput(recipient,event);
   }
 }
@@ -206,7 +207,11 @@ function setInputMode(next) {
 }
 function reportInputCheck() {
   let message;
-  if (mode==='global') message='已检测到全局键盘和鼠标监听。切换到其他应用可测试普通输入。';
+  if (process.platform==='win32') {
+    message=permissions?.keyboard||permissions?.mouse
+      ?'已启动监听器。请切到普通权限的记事本，移动鼠标并敲几个普通字母，再查看面板的接收状态。'
+      :'Windows 监听组件启动失败。请查看面板中的错误码，或检查当前是否为正常登录的桌面会话。';
+  } else if (mode==='global') message='已检测到全局键盘和鼠标监听。切换到其他应用可测试普通输入。';
   else if (process.platform==='darwin'&&permissions) {
     const missing=[!permissions.input?'输入监控':'',!permissions.accessibility?'辅助功能':''].filter(Boolean);
     message=missing.length
@@ -252,7 +257,7 @@ function startHelper() {
     return;
   }
   try {
-    const child=spawn(linux?'/usr/bin/python3':file,linux?[file]:[],{stdio:['ignore','pipe','ignore'],windowsHide:true});
+    const child=spawn(linux?'/usr/bin/python3':file,linux?[file]:[String(process.pid)],{stdio:['ignore','pipe','ignore'],windowsHide:true});
     helper=child;
     let failure='unavailable';
     createInterface({input:child.stdout}).on('line',line=>{
@@ -260,8 +265,17 @@ function startHelper() {
       let event;
       try {event=JSON.parse(line);}catch{return;}
       if (event.type==='backend') {
+        if (!linux) {
+          permissions={keyboard:event.keyboard===true,mouse:event.mouse===true,
+            keyboardError:event.keyboardError,mouseError:event.mouseError};
+        }
         if (event.mode==='ready') setInputMode('global');
+        else if (event.mode==='mouse') setInputMode('mouse');
         else if (event.mode==='denied') {failure='denied';setInputMode('denied');}
+      } else if (!linux&&event.type==='inputActivity'&&permissions) {
+        permissions={...permissions,keyboardSeen:event.keyboard===true,mouseSeen:event.mouse===true,
+          keyboardFeedback:event.feedback};
+        status();
       } else inputEvent(event);
     });
     const failed=()=>{

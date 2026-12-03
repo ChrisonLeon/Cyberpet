@@ -9,8 +9,13 @@ from Xlib import X, display
 from Xlib.ext import record
 from Xlib.protocol import rq
 
-gi.require_version("Atspi", "2.0")
-from gi.repository import Atspi, GLib
+from gi.repository import GLib
+
+try:
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi
+except (ImportError, ValueError):
+    Atspi = None
 
 CODES = {
     1:"Escape",12:"Minus",13:"Equal",14:"Backspace",15:"Tab",26:"BracketLeft",
@@ -60,16 +65,17 @@ def x_focus(connection):
 
 
 def foreground():
+    focus = x_focus(access_display)
     try:
         root = access_display.screen().root
         active = root.get_full_property(active_atom, X.AnyPropertyType)
         if not active or not len(active.value) or not active.value[0]:
-            return (0, 0)
+            return (focus, 0)
         window = access_display.create_resource_object("window", int(active.value[0]))
         pid = window.get_full_property(pid_atom, X.AnyPropertyType)
-        return (x_focus(access_display), int(pid.value[0])) if pid and len(pid.value) else (0, 0)
+        return (focus, int(pid.value[0])) if pid and len(pid.value) else (focus, 0)
     except Exception:
-        return (0, 0)
+        return (focus, 0)
 
 
 def on_focus(event):
@@ -139,7 +145,7 @@ def refresh():
 
 def poll():
     focus, pid = foreground()
-    if focus and pid and pid not in focus_nodes:
+    if Atspi is not None and focus and pid and pid not in focus_nodes:
         try:
             node = find_focus(pid)
             if node:
@@ -158,11 +164,14 @@ def deliver():
         queue_scheduled = False
     for focus, code, timestamp in work:
         current, pid = foreground()
-        if focus and focus == current and time.monotonic() - timestamp < .13:
+        if focus == current and time.monotonic() - timestamp < .20:
             state = password_field(current, pid)
-            publish_focus(state)
-            if state is False and time.monotonic() - timestamp < .13:
-                emit("key", code=code)
+            if foreground() == (current, pid):
+                publish_focus(state)
+                if state is not True and time.monotonic() - timestamp < .20:
+                    emit("key", code=code)
+            else:
+                refresh()
         else:
             refresh()
     return False
@@ -176,7 +185,7 @@ def capture(reply):
     while data:
         event, data = rq.EventField(None).parse_binary_value(data, record_display.display, None, None)
         kind = event.type
-        if kind == X.KeyPress and last_focus is False and not event.state & (X.ControlMask | X.Mod1Mask | X.Mod4Mask):
+        if kind == X.KeyPress and not event.state & (X.ControlMask | X.Mod1Mask | X.Mod4Mask):
             code = CODES.get(event.detail - 8)
             if code:
                 with pending_lock:
@@ -205,11 +214,15 @@ def capture(reply):
 def run():
     if not record_display.has_extension("RECORD"):
         return
-    Atspi.init()
-    Atspi.set_timeout(65, 65)
-    listener = Atspi.EventListener.new(on_focus)
-    if not listener.register("object:state-changed:focused"):
-        return
+    listener = None
+    if Atspi is not None:
+        try:
+            Atspi.init()
+            Atspi.set_timeout(65, 65)
+            listener = Atspi.EventListener.new(on_focus)
+            listener.register("object:state-changed:focused")
+        except Exception:
+            listener = None
     mask = {"core_requests": (0,0), "core_replies": (0,0),
             "ext_requests": (0,0,0,0), "ext_replies": (0,0,0,0),
             "delivered_events": (0,0), "device_events": (X.KeyPress,X.MotionNotify),

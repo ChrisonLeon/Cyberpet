@@ -14,7 +14,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 final class PetState {
-    enum Focus { UNAVAILABLE, UNKNOWN, SAFE, RESTRICTED, PRIVATE }
+    enum Focus { UNAVAILABLE, UNKNOWN, SAFE, PRIVATE }
     private static volatile Focus ime = Focus.UNAVAILABLE;
     private static volatile Focus access = Focus.UNAVAILABLE;
     private static final List<PetWeb> views = new ArrayList<>();
@@ -130,8 +130,8 @@ final class PetState {
         if (before!=hidden()) broadcast(json("type","privacy","active",hidden()));
         if (available!=(access!=Focus.UNAVAILABLE)) system();
     }
-    static void key(String code, boolean soft) {
-        if (code==null || hidden() || ime==Focus.RESTRICTED || (soft ? ime!=Focus.SAFE : access!=Focus.SAFE)) return;
+    static void key(String code) {
+        if (code==null || hidden()) return;
         if (overlay!=null && !settings(overlay).optBoolean("privacy",false)) overlay.web.event(json("type","key","code",code));
     }
     static String keyCode(KeyEvent event) {

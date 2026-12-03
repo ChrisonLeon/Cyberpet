@@ -9,6 +9,7 @@
   const bodyPivot = 208;
   const mouseHome = {x:468,y:274};
   const randomKeys = keys.filter(key => /^Key[A-Z]$/.test(key.code));
+  const jumpDuration = 650;
 
   function accessory(ctx,id,x,y) {
     if (id==='none') return;
@@ -103,13 +104,33 @@
     return capColors.get(color);
   }
 
+  function drawKeycap(c,gear,board,key,reverse,lit,airborne=false) {
+    const slim=board.caseDepth===3;
+    const lift=lit?.1:slim?-.6:-1.65;
+    const special=['Escape','Enter','Space','NumpadEnter'].includes(key.code);
+    const plain=/^(Key|Digit|Numpad[0-9]|F[0-9])/.test(key.code);
+    const colors=capPalette(lit?gear.glow:special?gear.accent:plain?gear.main:gear.mods);
+    shape(c,keyPath(board,key,reverse,.08,airborne?2.6:slim?.38:.92),colors.wall,airborne?ink:null,.85);
+    shape(c,keyPath(board,key,reverse,.53,lift),colors.top,colors.rim,lit?1.25:.55);
+    const point=keyPoint(board,key,reverse);
+    c.save();
+    c.translate(point.x,point.y+lift);
+    if (reverse&&!airborne) c.rotate(Math.PI);
+    c.textAlign='center';c.textBaseline='middle';
+    c.fillStyle=lit||special?'#4b3741':gear.legend??'#4b3741';
+    const size=key.h<5?3.6:key.label.length>4?4.5:key.label.length>2?5.2:6.1;
+    c.font='700 '+(airborne?size+.5:size)+'px system-ui';
+    c.fillText(key.label,0,.35);
+    c.restore();
+  }
+
   class Scene {
     constructor(canvas, options) {
       this.canvas = canvas;
       this.options = options;
       this.ctx = canvas.getContext('2d');
       this.hits = new Map();
-      this.bubbles = [];
+      this.jumps = [];
       this.mouse = {x:0,y:0,tx:0,ty:0,time:-Infinity,reach:0};
       this.buttons = new Map();
       this.mode = 'idle';
@@ -138,7 +159,7 @@
       this.mouse.time=-Infinity;
       this.buttons.clear();
       this.hits.clear();
-      this.bubbles.length = 0;
+      this.jumps.length = 0;
       this.mode = 'idle';
       this.until = 0;
       this.options.stopAudio();
@@ -150,22 +171,22 @@
       this.privacyChanged();
     }
 
-    key(code,audible=true) {
+    key(code,audible=true,allowRage=true) {
       if (this.private) return;
       const key = lookup(code);
       if (!key) return;
       this.strike(key,performance.now(),true,audible);
-      if (['Enter','NumpadEnter','Space'].includes(key.code)) this.rage(audible);
+      if (allowRage&&['Enter','NumpadEnter','Space'].includes(key.code)) this.rage(audible);
     }
 
-    strike(key,t,label,audible=true) {
+    strike(key,t,jump,audible=true) {
       if (audible) this.options.keyAudio(key.code);
       if (!this.keyboard.byCode.has(key.code)) return;
       this.hits.delete(key.code);
       this.hits.set(key.code,{key,t});
-      if (label) {
-        this.bubbles.push({key,t});
-        if (this.bubbles.length>22) this.bubbles.shift();
+      if (jump) {
+        this.jumps.push({code:key.code,t});
+        if (this.jumps.length>22) this.jumps.shift();
       }
     }
 
@@ -354,7 +375,7 @@
         this.strike(randomKeys[Math.floor(Math.random()*randomKeys.length)],t,false,this.rageAudible);
       }
       for (const [code,hit] of this.hits) if (t-hit.t>355) this.hits.delete(code);
-      this.bubbles=this.bubbles.filter(bubble=>t-bubble.t<720);
+      this.jumps=this.jumps.filter(jump=>t-jump.t<jumpDuration);
       if (!this.private) {
         if (t-this.mouse.time>400) { this.mouse.tx*=.88; this.mouse.ty*=.88; }
         this.mouse.x+=(this.mouse.tx-this.mouse.x)*.35;
@@ -442,23 +463,7 @@
       });
       c.restore();
 
-      for (const {key:hit,t:start} of this.bubbles) {
-        const key=board.byCode.get(hit.code);
-        if (!key) continue;
-        const age=(t-start)/720;
-        const point=keyPoint(board,key,reverse);
-        c.save();
-        c.globalAlpha=1-age*age;
-        c.font='bold 16px system-ui';
-        c.textAlign='center';
-        c.lineWidth=4;
-        c.strokeStyle='#39294f';
-        c.fillStyle='#fff2b9';
-        const y=point.y-13-age*45;
-        c.strokeText(key.label,point.x,y);
-        c.fillText(key.label,point.x,y);
-        c.restore();
-      }
+      if (!this.private) this.drawJumps(c,t,gear,board,reverse);
       if (mode==='rage' && settings.message.trim()) this.label(c,settings.message,headPos.x,Math.max(5,headPos.y-83*headScale),'#fff2d8');
       if (mode==='privacy') this.label(c,'隐私模式',headPos.x,Math.max(5,headPos.y-80*headScale),'#e4d6ff');
       if (mode==='happy' || mode==='tickle' || mode==='roll') {
@@ -466,6 +471,30 @@
         c.font='bold 24px system-ui';
         c.textAlign='center';
         c.fillText('♥',headPos.x+88,headPos.y-35+Math.sin(t*.01)*8);
+      }
+    }
+
+    drawJumps(c,t,gear,board,reverse) {
+      for (const {code,t:start} of this.jumps) {
+        const key=board.byCode.get(code);
+        const age=(t-start)/jumpDuration;
+        if (!key||age<0||age>=1) continue;
+        const takeoff=0.72;
+        const height=age<takeoff
+          ?Math.sin(Math.PI*age/takeoff)*54
+          :Math.sin(Math.PI*(age-takeoff)/(1-takeoff))*8;
+        const point=keyPoint(board,key,reverse);
+        const direction=point.x<boardLeft(board,reverse)+board.w/2?-1:1;
+        const lift=height/54;
+        const scale=1+lift*.55;
+        c.save();
+        c.globalAlpha=Math.min(1,age/.06)*(1-age**3);
+        c.translate(point.x+direction*lift*9,point.y-height);
+        c.rotate(direction*lift*(.23-age*.15));
+        c.scale(scale,scale+lift*.16);
+        c.translate(-point.x,-point.y);
+        drawKeycap(c,gear,board,key,reverse,true,true);
+        c.restore();
       }
     }
 
@@ -556,22 +585,7 @@
         line(c,k=>{k.moveTo(x+21,rimY);k.lineTo(x+w-21,rimY);},mix(gear.case,gear.rim,.56),1.1);
       }
       for (const key of (reverse?board.reverseKeys:board.keys)) {
-        const lit=this.hits.has(key.code);
-        const lift=lit?.1:caseDepth===3?-.6:-1.65;
-        const special=['Escape','Enter','Space','NumpadEnter'].includes(key.code);
-        const plain=/^(Key|Digit|Numpad[0-9]|F[0-9])/.test(key.code);
-        const colors=capPalette(lit?gear.glow:special?gear.accent:plain?gear.main:gear.mods);
-        shape(c,keyPath(board,key,reverse,.08,caseDepth===3?.38:.92),colors.wall,null);
-        shape(c,keyPath(board,key,reverse,.53,lift),colors.top,colors.rim,lit?1.25:.55);
-        const point=keyPoint(board,key,reverse);
-        c.save();
-        c.translate(point.x,point.y+lift);
-        if (reverse) c.rotate(Math.PI);
-        c.textAlign='center';c.textBaseline='middle';
-        c.fillStyle=lit||special?'#4b3741':gear.legend??'#4b3741';
-        c.font=(key.h<5?'700 3.6px':key.label.length>4?'650 4.5px':key.label.length>2?'650 5.2px':'700 6.1px')+' system-ui';
-        c.fillText(key.label,0,.35);
-        c.restore();
+        drawKeycap(c,gear,board,key,reverse,this.hits.has(key.code));
       }
       if (this.private) {
         shape(c,shell(4,0),gradient(c,x,y,x,y+h,'#6c5680','#463655'),ink,2.4);

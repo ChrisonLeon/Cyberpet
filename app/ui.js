@@ -56,16 +56,16 @@
   let previewElement;
   let audioUnlock=false;
   const control=target=>target instanceof Element && target.closest('input, textarea, select, button, a[href], [contenteditable]');
-  const controlKeys=new Set(['Enter','NumpadEnter','Space','Tab','Escape','ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','PageUp','PageDown']);
-  const sensitive=target=>target instanceof Element && Boolean(target.closest('input[type="password"], input[autocomplete~="one-time-code"], [data-private="true"]'));
+  const sensitive=target=>target instanceof Element && Boolean(target.closest('input[type="password"]'));
   let lastPoint;
   document.documentElement.classList.toggle('overlay',overlay);
   $('pet').tabIndex=0;
 
   function updatePrivacy() {
+    const focused=document.hasFocus();
     scene.setPrivacy(config.privacy,'manual');
-    scene.setPrivacy(sensitive(document.activeElement),'localProtected');
-    scene.setPrivacy(externalPrivacy && (overlay || !document.hasFocus()),'protected');
+    scene.setPrivacy(focused&&sensitive(document.activeElement),'localProtected');
+    scene.setPrivacy(externalPrivacy && (overlay || !focused),'protected');
     keyboardSound?.setVolume(config.muted||scene.private?0:config.keyVolume);
   }
 
@@ -182,13 +182,14 @@
 
   function drawSystem() {
     const mac=host.platform==='darwin';
+    const win=host.platform==='win32';
     const needInput=mac&&enabled&&permissions&&!permissions.input&&!permissions.keyboard;
     const needAccess=mac&&enabled&&permissions&&!permissions.accessibility;
     const messages={
       global:['全局联动已开启','键鼠可在其他应用中联动。'],
       mouse:['全局鼠标已开启','游标、鼠标按键和滚轮可在其他应用中联动。'],
       starting:['正在检测全局联动','正在检查系统权限与监听器。'],
-      denied:['全局联动待授权','请检查系统权限后重新检测。'],
+      denied:win?['全局监听启动失败','请查看监听诊断或重新检测。']:['全局联动待授权','请检查系统权限后重新检测。'],
       unavailable:['全局联动不可用','请检查系统会话和监听组件，详见项目说明。'],
       wayland:['Wayland · 窗口内联动','将焦点移到桌宠窗口或预览区域，便可使用键鼠联动。悬浮层级由桌面环境决定。'],
       android:['Android · 触摸联动','允许悬浮后可在其他应用上显示。辅助功能可联动外接键盘，Cyberpet 输入法可联动软键盘。'],
@@ -198,8 +199,8 @@
     const [title,hint]=messages[mode]??messages.local;
     const paused=mode==='global'&&(externalPrivacy||privacyReason==='secureInput');
     $('privacy-hint').textContent=mac
-      ?'识别到密码框时自动捂眼。系统安全输入会暂停按键反馈。'
-      :'识别到密码框时自动捂眼。无法确认输入框类型时暂停外部键盘反馈，桌宠保持睁眼。';
+      ?'识别到密码框时自动捂眼。系统安全输入期间按键由 macOS 保护。'
+      :'识别到密码框时自动捂眼，并暂停键盘、声音和鼠标反馈。';
     $('status-text').textContent=paused?'全局键盘暂缓反馈':title;
     $('status').dataset.live=String(['global','androidGlobal','mouse'].includes(mode));
     const missing=[needInput?'输入监控':'',needAccess?'辅助功能':''].filter(Boolean);
@@ -207,10 +208,21 @@
       hint+' 键盘需要在系统设置中授予 Cyberpet「'+missing.join('」和「')+'」。授权后可重新检测或退出重开。':hint;
     const diagnostic=$('input-diagnostic');
     const focusMessages={clear:'最近的外部焦点可显示按键',secureInput:'macOS 安全输入已接管键盘',
-      protectedField:'最近的外部焦点是密码字段',focusUnknown:'最近的外部应用未标记输入框，普通按键仍可联动'};
+      protectedField:'最近的外部焦点是密码字段',focusUnknown:'最近的外部焦点未标记类型，按键继续联动'};
     const source=permissions?.keyboardSource;
-    diagnostic.hidden=!mac||!enabled||!permissions;
-    diagnostic.textContent=source==='both'?'键盘通道：系统事件与辅助功能事件':source==='quartz'?'键盘通道：系统事件':source==='appkit'?'键盘通道：辅助功能事件':'键盘通道：等待系统授权或重检';
+    diagnostic.hidden=!(mac||win)||!enabled||!permissions;
+    if (win&&permissions) {
+      const feedback={exact:'已收到并转发外部按键',protected:'密码输入，已暂停按键反馈'};
+      const keyboard=permissions.keyboard
+        ?feedback[permissions.keyboardFeedback]??(permissions.keyboardSeen?'已收到外部按键，等待有效焦点':'监听已启动，等待外部按键')
+        :`启动失败（Windows 错误码 ${permissions.keyboardError??'未知'}）`;
+      const mouse=permissions.mouse
+        ?permissions.mouseSeen?'已收到鼠标事件':'监听已启动，等待鼠标事件'
+        :`启动失败（Windows 错误码 ${permissions.mouseError??'未知'}）`;
+      diagnostic.textContent='键盘：'+keyboard+'。鼠标：'+mouse;
+    } else {
+      diagnostic.textContent=source==='both'?'键盘通道：系统事件与辅助功能事件':source==='quartz'?'键盘通道：系统事件':source==='appkit'?'键盘通道：辅助功能事件':'键盘通道：等待系统授权或重检';
+    }
     if (focusMessages[lastExternalReason]) diagnostic.textContent+='。'+focusMessages[lastExternalReason]+'。';
     $('overlay').textContent=floating?'隐藏桌宠':'显示桌宠';
     $('overlay').hidden=previewOnly;
@@ -302,8 +314,8 @@
       case 'inputCheck': $('input-check-result').hidden=false;$('input-check-result').textContent=event.text;break;
       case 'privacy': externalPrivacy=event.active;privacyReason=event.reason??'';lastExternalReason=event.lastExternalReason??'';updatePrivacy();drawSystem();break;
       case 'key':
-        if (event.local) scene.key(event.code,false);
-        else if (!externalPrivacy && !sensitive(document.activeElement) && (overlay || !document.hasFocus())) scene.key(event.code);
+        if (event.local) scene.key(event.code,false,event.rage!==false);
+        else if (!externalPrivacy && (overlay || !document.hasFocus())) scene.key(event.code);
         break;
       case 'move':
         if (event.local||!lastPoint) scene.pointer(event.dx,event.dy);
@@ -385,11 +397,11 @@
   document.addEventListener('pointerdown',unlockAudio,{once:true,passive:true});
   document.addEventListener('keydown',event=>{
     if (event.defaultPrevented||event.repeat||event.metaKey||event.ctrlKey||event.altKey||
-        qrDialog.open||scene.private||sensitive(event.target)) return;
-    if (!lookup(event.code)||(event.isComposing||control(event.target))&&controlKeys.has(event.code)) return;
-    if (['Space','ArrowDown','ArrowUp'].includes(event.code)&&event.target===$('pet')) event.preventDefault();
-    scene.key(event.code);
-    host.localInput?.({type:'key',code:event.code});
+        scene.private||sensitive(event.target)||!lookup(event.code)) return;
+    const rage=!event.isComposing&&!control(event.target)&&!qrDialog.open;
+    if (rage&&['Space','ArrowDown','ArrowUp'].includes(event.code)&&event.target===$('pet')) event.preventDefault();
+    scene.key(event.code,true,rage);
+    host.localInput?.({type:'key',code:event.code,rage});
   });
 
   document.addEventListener('pointermove',event=>{

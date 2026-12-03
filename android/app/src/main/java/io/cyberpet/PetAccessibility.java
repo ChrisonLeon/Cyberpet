@@ -38,7 +38,7 @@ public final class PetAccessibility extends AccessibilityService {
     @Override protected boolean onKeyEvent(KeyEvent event) {
         if (PetState.overlay!=null && event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0) {
             PetState.access(focus());
-            PetState.key(PetState.keyCode(event),false);
+            PetState.key(PetState.keyCode(event));
         }
         return false;
     }
