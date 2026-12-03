@@ -2,7 +2,7 @@
   "name": "cyberpet",
   "productName": "Cyberpet",
   "desktopName": "cyberpet.desktop",
-  "version": "3.0.11",
+  "version": "3.0.12",
   "private": true,
   "description": "A desktop companion that plays along at your desk.",
   "homepage": "https://github.com/ChrisonLeon/Cyberpet",

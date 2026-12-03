@@ -1,15 +1,21 @@
 <?php
 declare(strict_types=1);
 
-// Set these as PHP environment variables, or fill in the values here.
-$adminToken = getenv('CYBERPET_STATS_TOKEN') ?: '';
-$databasePath = getenv('CYBERPET_STATS_DB') ?: '';
+date_default_timezone_set('Asia/Shanghai');
+ini_set('display_errors', '0');
+umask(0077);
+
+const UUID_PATTERN = '/\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/';
+const VERSION_PATTERN = '/\A[0-9]+\.[0-9]+\.[0-9]+(?:[-+][a-zA-Z0-9.-]+)?\z/';
+const PLATFORMS = ['windows', 'macos', 'linux', 'android'];
+const FIELDS = ['registered_at', 'platform', 'version', 'installation_id', 'source', 'platform_detail'];
+const DOWNLOADS = ['total.txt', 'by-platform.txt', 'by-version.txt', 'recent-installs.txt', 'installs.log'];
 
 header('Content-Type: application/json; charset=utf-8');
-header('Cache-Control: no-store');
+header('Cache-Control: no-store, private');
 header('X-Content-Type-Options: nosniff');
 
-function respond(int $status, ?array $body = null): void
+function respond(int $status, ?array $body = null): never
 {
     http_response_code($status);
     if ($body !== null) {
@@ -18,14 +24,8 @@ function respond(int $status, ?array $body = null): void
     exit;
 }
 
-$method = $_SERVER['REQUEST_METHOD'] ?? '';
-$id = $platform = $version = null;
-if ($method !== 'GET' && $method !== 'POST') {
-    header('Allow: GET, POST');
-    respond(405, ['error' => 'method_not_allowed']);
-}
-
-if ($method === 'GET') {
+function authenticate(string $token): void
+{
     $authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? '';
     $supplied = '';
     if (stripos($authorization, 'Bearer ') === 0) {
@@ -34,15 +34,18 @@ if ($method === 'GET') {
         $supplied = (string) ($_SERVER['PHP_AUTH_PW'] ?? '');
     } elseif (stripos($authorization, 'Basic ') === 0) {
         $decoded = base64_decode(substr($authorization, 6), true);
-        if (is_string($decoded) && strpos($decoded, 'cyberpet:') === 0) {
+        if (is_string($decoded) && str_starts_with($decoded, 'cyberpet:')) {
             $supplied = substr($decoded, 9);
         }
     }
-    if (strlen($adminToken) < 24 || !hash_equals($adminToken, $supplied)) {
+    if (strlen($token) < 24 || !hash_equals($token, $supplied)) {
         header('WWW-Authenticate: Basic realm="Cyberpet installs", charset="UTF-8"');
         respond(401, ['error' => 'authentication_required']);
     }
-} else {
+}
+
+function readRegistration(): array
+{
     $mediaType = strtolower(trim(explode(';', $_SERVER['CONTENT_TYPE'] ?? '', 2)[0]));
     if ($mediaType !== 'application/json') {
         respond(415, ['error' => 'json_required']);
@@ -52,48 +55,55 @@ if ($method === 'GET') {
         respond(413, ['error' => 'payload_too_large']);
     }
     $input = json_decode($raw, true);
-    $id = is_array($input) ? ($input['installationId'] ?? null) : null;
-    $platform = is_array($input) ? ($input['platform'] ?? null) : null;
-    $version = is_array($input) ? ($input['version'] ?? null) : null;
-    if (!is_string($id) || !preg_match('/\A[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\z/', $id)
-        || !in_array($platform, ['windows', 'macos', 'linux', 'android'], true)
-        || !is_string($version) || strlen($version) > 32 || !preg_match('/\A[0-9]+\.[0-9]+\.[0-9]+(?:[-+][a-zA-Z0-9.-]+)?\z/', $version)) {
+    $input = is_array($input) ? $input : [];
+    $id = $input['installationId'] ?? null;
+    $platform = $input['platform'] ?? null;
+    $version = $input['version'] ?? null;
+    if (!is_string($id) || !preg_match(UUID_PATTERN, $id) || !in_array($platform, PLATFORMS, true)
+        || !is_string($version) || strlen($version) > 32 || !preg_match(VERSION_PATTERN, $version)) {
         respond(400, ['error' => 'invalid_installation']);
     }
+
+    return array_combine(FIELDS, [date(DATE_ATOM), $platform, $version, $id, 'current', '']);
 }
 
-function makeDirectory(string $path): void
+function statsDirectory(): string
 {
-    if (is_link($path) || (!is_dir($path) && !@mkdir($path, 0700, true) && !is_dir($path))) {
-        throw new RuntimeException('Could not make stats directory');
+    $configured = getenv('CYBERPET_STATS_DIR');
+    if ($configured === false || $configured === '') {
+        return defaultStatsDirectory();
     }
+    $configured = rtrim($configured, '/');
+    $parent = dirname($configured);
+    $directory = @realpath($parent);
+    // Check before creating anything. The journal is private even when served by a static file server.
+    if ($directory === false || $parent === $configured || in_array(basename($configured), ['.', '..'], true)) {
+        throw new RuntimeException('Create the private stats parent directory first');
+    }
+    $directory = rtrim($directory, '/') . '/' . basename($configured);
+    $webRoot = rtrim((string) @realpath($_SERVER['DOCUMENT_ROOT'] ?? __DIR__), '/');
+    if ($directory === $webRoot || str_starts_with($directory, $webRoot . '/') || is_link($directory)) {
+        throw new RuntimeException('Stats directory must be outside the document root');
+    }
+    makeDirectory($directory);
+    return $directory;
 }
 
-function writeAtomic(string $path, string $contents): void
+function makeDirectory(string $directory): void
 {
-    $temporary = tempnam(dirname($path), '.stats-');
-    if ($temporary === false) {
-        throw new RuntimeException('Could not open statistics export');
-    }
-    try {
-        if (file_put_contents($temporary, $contents) !== strlen($contents) || !rename($temporary, $path)) {
-            throw new RuntimeException('Could not save statistics export');
-        }
-    } finally {
-        if (is_file($temporary)) {
-            @unlink($temporary);
-        }
+    if (is_link($directory) || (!is_dir($directory) && !@mkdir($directory, 0700) && !is_dir($directory))) {
+        throw new RuntimeException('Could not create the stats directory');
     }
 }
 
 function withLock(string $path, callable $operation)
 {
-    if (is_link($path) || ($lock = @fopen($path, 'c')) === false) {
-        throw new RuntimeException('Could not open stats lock');
+    if (is_link($path) || ($lock = fopen($path, 'c')) === false) {
+        throw new RuntimeException('Could not open the stats lock');
     }
     try {
         if (!flock($lock, LOCK_EX)) {
-            throw new RuntimeException('Could not lock stats store');
+            throw new RuntimeException('Could not lock the stats store');
         }
         return $operation();
     } finally {
@@ -103,155 +113,197 @@ function withLock(string $path, callable $operation)
 
 function protectDirectory(string $directory): void
 {
-    $protection = [
+    $guardFiles = [
         '.htaccess' => "Require all denied\n",
         'index.php' => "<?php http_response_code(404);\n",
-        'web.config' => '<?xml version="1.0" encoding="UTF-8"?>'
-            . '<configuration><system.webServer><security><authorization>'
+        'web.config' => '<configuration><system.webServer><security><authorization>'
             . '<remove users="*" roles="" verbs="" /><add accessType="Deny" users="*" />'
-            . '</authorization></security></system.webServer></configuration>'
+            . '</authorization></security></system.webServer></configuration>',
     ];
-    foreach ($protection as $name => $contents) {
-        $path = $directory . '/' . $name;
-        if (!is_file($path)) {
-            writeAtomic($path, $contents);
+    foreach ($guardFiles as $file => $contents) {
+        if (!is_file($directory . '/' . $file)) {
+            writeAtomic($directory . '/' . $file, $contents);
         }
     }
 }
 
-function defaultDirectory(): string
+function defaultStatsDirectory(): string
 {
     $root = __DIR__ . '/cyberpet-stats';
     makeDirectory($root);
-    return withLock($root . '/.setup.lock', static function () use ($root): string {
+    return withLock($root . '/.text-setup.lock', static function () use ($root): string {
         protectDirectory($root);
-        $keyPath = $root . '/.location.php';
-        if (is_link($keyPath)) {
-            throw new RuntimeException('Invalid stats location');
+        $location = $root . '/.text-location.php';
+        if (is_link($location)) {
+            throw new RuntimeException('Invalid text statistics location');
         }
-        if (!is_file($keyPath)) {
-            writeAtomic($keyPath, '<?php /* ' . bin2hex(random_bytes(24)) . " */\n");
+        if (!is_file($location)) {
+            writeAtomic($location, '<?php return "' . bin2hex(random_bytes(24)) . '";');
         }
-        $keyFile = file_get_contents($keyPath);
-        if ($keyFile === false || !preg_match('/\A<\?php \/\* ([a-f0-9]{48}) \*\/\n\z/', $keyFile, $key)) {
-            throw new RuntimeException('Invalid stats location');
+        $key = require $location;
+        if (!is_string($key) || !preg_match('/\A[a-f0-9]{48}\z/', $key)) {
+            throw new RuntimeException('Invalid text statistics location');
         }
-        $directory = $root . '/data-' . $key[1];
+        $directory = $root . '/text-' . $key;
         makeDirectory($directory);
         protectDirectory($directory);
         return $directory;
     });
 }
 
-function importPreviousDatabase(PDO $db, string $legacyPath): void
+function writeAtomic(string $path, string $contents): void
 {
-    if (!@is_file($legacyPath) || @is_link($legacyPath)) {
-        return;
+    $temporary = tempnam(dirname($path), '.stats-');
+    if ($temporary === false) {
+        throw new RuntimeException('Could not create stats file');
     }
-    $db->exec('CREATE TABLE IF NOT EXISTS stats_metadata (name TEXT PRIMARY KEY)');
-    if ($db->query("SELECT name FROM stats_metadata WHERE name = 'original_storage_imported'")->fetchColumn()) {
-        return;
-    }
-    $attach = $db->prepare('ATTACH DATABASE ? AS previous');
-    $attach->execute([$legacyPath]);
     try {
-        $db->beginTransaction();
-        $db->exec('INSERT OR IGNORE INTO main.installations
-            SELECT installation_id, platform, version, registered_at FROM previous.installations');
-        $db->exec("INSERT OR IGNORE INTO main.stats_metadata VALUES ('original_storage_imported')");
-        $db->commit();
-    } finally {
-        if ($db->inTransaction()) {
-            $db->rollBack();
+        if (file_put_contents($temporary, $contents) !== strlen($contents) || !rename($temporary, $path)) {
+            throw new RuntimeException('Could not save stats file');
         }
-        $db->exec('DETACH DATABASE previous');
+    } finally {
+        if (is_file($temporary)) {
+            unlink($temporary);
+        }
     }
 }
 
-function totals(PDO $db): array
+function readRecords(string $text): array
 {
-    $byPlatform = $db->query('SELECT platform, COUNT(*) AS count FROM installations
-        GROUP BY platform ORDER BY platform')->fetchAll(PDO::FETCH_ASSOC);
-    return ['total' => array_sum(array_column($byPlatform, 'count')), 'by_platform' => $byPlatform];
+    $rows = preg_split('/\r?\n/', rtrim($text, "\r\n"));
+    if (array_shift($rows) !== implode("\t", FIELDS)) {
+        throw new RuntimeException('Invalid statistics header');
+    }
+    $records = [];
+    foreach ($rows as $line) {
+        $fields = explode("\t", $line);
+        if (count($fields) !== count(FIELDS)) {
+            throw new RuntimeException('Invalid statistics row');
+        }
+        [$time, $platform, $version, $id, $source, $detail] = $fields;
+        $parsed = DateTimeImmutable::createFromFormat(DATE_ATOM, $time);
+        if ($parsed === false || $parsed->format(DATE_ATOM) !== $time || $parsed->getOffset() !== 28800
+            || !in_array($platform, PLATFORMS, true) || strlen($version) > 32 || !preg_match(VERSION_PATTERN, $version)
+            || !in_array($source, ['current', 'legacy-log', 'legacy-sqlite'], true)
+            || !preg_match($source === 'legacy-log' ? '/\Alegacy-[0-9a-f]{64}\z/' : UUID_PATTERN, $id)
+            || !preg_match('/\A[a-zA-Z0-9_-]{0,40}\z/', $detail) || isset($records[$id])) {
+            throw new RuntimeException('Invalid statistics row values');
+        }
+        $records[$id] = array_combine(FIELDS, $fields);
+    }
+    return $records;
 }
 
-function exportText(PDO $db, string $directory, array $counts): void
+function formatRecords(array $records): string
 {
-    $platforms = "platform\tcount\n";
-    foreach ($counts['by_platform'] as $item) {
-        $platforms .= $item['platform'] . "\t" . $item['count'] . "\n";
+    $lines = [implode("\t", FIELDS)];
+    foreach ($records as $record) {
+        $lines[] = implode("\t", $record);
     }
-    $recent = "registered_at_utc\tplatform\tversion\tinstallation_id\n";
-    $query = $db->query('SELECT registered_at, platform, version, installation_id
-        FROM installations ORDER BY registered_at DESC, installation_id LIMIT 1000');
-    foreach ($query->fetchAll(PDO::FETCH_NUM) as $record) {
-        $recent .= implode("\t", $record) . "\n";
+    return implode("\n", $lines) . "\n";
+}
+
+function countRows(array $records, string $field): array
+{
+    $counts = array_count_values(array_column($records, $field));
+    ksort($counts, SORT_NATURAL);
+    $rows = [];
+    foreach ($counts as $value => $count) {
+        $rows[] = [$field => $value, 'count' => $count];
     }
-    writeAtomic($directory . '/by-platform.txt', $platforms);
-    writeAtomic($directory . '/recent-installs.txt', $recent);
-    writeAtomic($directory . '/total.txt', $counts['total'] . "\n");
+    return $rows;
+}
+
+function formatCounts(array $rows, string $field): string
+{
+    return implode("\n", array_merge([$field . "\tcount"], array_map(
+        static fn (array $row): string => implode("\t", $row), $rows
+    ))) . "\n";
+}
+
+$localConfigPath = __DIR__ . '/cyberpet-stats-config.php';
+$localConfig = is_file($localConfigPath) ? require $localConfigPath : [];
+$method = $_SERVER['REQUEST_METHOD'] ?? '';
+if ($method === 'GET') {
+    authenticate(getenv('CYBERPET_STATS_TOKEN') ?: ($localConfig['token'] ?? ''));
+    $registration = null;
+} elseif ($method === 'POST') {
+    $registration = readRegistration();
+} else {
+    header('Allow: GET, POST');
+    respond(405, ['error' => 'method_not_allowed']);
+}
+
+$download = $_GET['file'] ?? null;
+if ($method === 'GET' && $download !== null && !in_array($download, DOWNLOADS, true)) {
+    respond(404, ['error' => 'unknown_file']);
 }
 
 try {
-    umask(0077);
-    $configuredRoot = rtrim((string) ($_SERVER['DOCUMENT_ROOT'] ?? ''), DIRECTORY_SEPARATOR);
-    $webRoot = $configuredRoot === '' ? __DIR__ : (@realpath($configuredRoot) ?: __DIR__);
-    $default = $databasePath === '';
-    if ($default) {
-        $directory = defaultDirectory();
-        $databasePath = $directory . '/installations.sqlite3';
-        $exports = $directory;
-    } else {
-        $directory = @realpath(dirname($databasePath));
-        if ($directory === false || $directory === $webRoot || $directory === __DIR__ ||
-            strpos($directory, $webRoot . DIRECTORY_SEPARATOR) === 0 ||
-            strpos($directory, __DIR__ . DIRECTORY_SEPARATOR) === 0) {
-            throw new RuntimeException('Custom storage must be outside website directory');
+    $directory = statsDirectory();
+    [$result, $fileText] = withLock($directory . '/.records.lock', static function () use (
+        $directory, $registration, $localConfig, $method, $download
+    ): array {
+        $journal = $directory . '/installs.log';
+        $existing = is_file($journal);
+        $records = $existing ? readRecords(file_get_contents($journal)) : [];
+        $original = $records;
+        $seedPath = getenv('CYBERPET_STATS_SEED');
+        $seed = $seedPath ? file_get_contents($seedPath) : ($localConfig['seed'] ?? '');
+        if ($seed !== '') {
+            foreach (readRecords($seed) as $id => $record) {
+                if (!isset($records[$id]) || $record['registered_at'] < $records[$id]['registered_at']) {
+                    $records[$id] = $record;
+                }
+            }
         }
-        $databasePath = $directory . '/' . basename($databasePath);
-        $exports = $directory . '/cyberpet-stats';
-        makeDirectory($exports);
-    }
-    if (is_link($databasePath)) {
-        throw new RuntimeException('Invalid stats database path');
-    }
-
-    $result = withLock($exports . '/.records.lock', static function () use ($databasePath, $exports, $default, $webRoot, $method, $id, $platform, $version): ?array {
-        $db = new PDO('sqlite:' . $databasePath, null, null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
-        $db->exec('PRAGMA busy_timeout = 4000');
-        $db->exec('CREATE TABLE IF NOT EXISTS installations (
-            installation_id TEXT PRIMARY KEY,
-            platform TEXT NOT NULL,
-            version TEXT NOT NULL,
-            registered_at TEXT NOT NULL
-        )');
-        $db->exec('CREATE INDEX IF NOT EXISTS registered_installations ON installations (registered_at DESC, installation_id)');
-        if ($default && $webRoot !== '/') {
-            importPreviousDatabase($db, dirname($webRoot) . '/cyberpet-installations.sqlite3');
+        if ($registration !== null) {
+            $records[$registration['installation_id']] ??= $registration;
         }
-        if ($method === 'POST') {
-            $insert = $db->prepare('INSERT OR IGNORE INTO installations
-                (installation_id, platform, version, registered_at) VALUES (?, ?, ?, ?)');
-            $insert->execute([$id, $platform, $version, gmdate('Y-m-d\TH:i:s\Z')]);
+        if (!$existing || $records !== $original) {
+            writeAtomic($journal, formatRecords($records));
         }
 
-        $result = totals($db);
-        exportText($db, $exports, $result);
-        if ($method === 'POST') {
-            return null;
+        $result = [
+            'timezone' => 'Asia/Shanghai',
+            'total' => count($records),
+            'by_platform' => countRows($records, 'platform'),
+            'by_version' => countRows($records, 'version'),
+            'by_source' => countRows($records, 'source'),
+        ];
+        $sorted = array_values($records);
+        usort($sorted, static fn (array $a, array $b): int =>
+            [$b['registered_at'], $b['installation_id']] <=> [$a['registered_at'], $a['installation_id']]
+        );
+        $exports = [
+            'total.txt' => $result['total'] . "\n",
+            'by-platform.txt' => formatCounts($result['by_platform'], 'platform'),
+            'by-version.txt' => formatCounts($result['by_version'], 'version'),
+            'recent-installs.txt' => formatRecords(array_slice($sorted, 0, 1000)),
+        ];
+        foreach ($exports as $name => $content) {
+            $path = $directory . '/' . $name;
+            if (!is_file($path) || file_get_contents($path) !== $content) {
+                writeAtomic($path, $content);
+            }
         }
-        if (($_GET['detail'] ?? '') === '1') {
+        $fileText = $method === 'GET' && $download !== null
+            ? ($download === 'installs.log' ? formatRecords($records) : $exports[$download]) : null;
+        if ($method === 'GET' && ($_GET['detail'] ?? '') === '1') {
             $page = filter_var($_GET['page'] ?? '1', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 10000]]) ?: 1;
-            $query = $db->prepare('SELECT installation_id, platform, version, registered_at
-                FROM installations ORDER BY registered_at DESC, installation_id LIMIT 100 OFFSET :offset');
-            $query->bindValue(':offset', ($page - 1) * 100, PDO::PARAM_INT);
-            $query->execute();
             $result['page'] = $page;
-            $result['installations'] = $query->fetchAll(PDO::FETCH_ASSOC);
+            $result['installations'] = array_slice($sorted, ($page - 1) * 100, 100);
         }
-        return $result;
+        return [$result, $fileText];
     });
-    respond($method === 'POST' ? 204 : 200, $result);
+
+    if ($fileText !== null) {
+        header('Content-Type: text/plain; charset=utf-8');
+        echo $fileText;
+        exit;
+    }
+    respond($method === 'POST' ? 204 : 200, $method === 'POST' ? null : $result);
 } catch (Throwable $error) {
+    error_log('Cyberpet stats: ' . $error->getMessage());
     respond(503, ['error' => 'storage_unavailable']);
 }

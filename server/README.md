@@ -1,30 +1,35 @@
-# Cyberpet 安装统计部署
+# Cyberpet 安装统计
 
-1. 确认站点启用了 PHP 8 和 `pdo_sqlite`。
-2. 为 PHP 设置 `CYBERPET_STATS_TOKEN`，使用至少 24 个字符的随机字符串作为查看密码。可以用 `openssl rand -hex 24` 生成。共享主机无法设置环境变量时，可在 PHP 文件顶部填入对应值。
-3. 上传 `cyberpet-install.php` 到站点根目录，访问地址为 `https://wechat.chrison.cn/cyberpet-install.php`。确保 PHP 对脚本所在目录有创建文件夹的权限。
-4. 先部署统计接口，再分发客户端。客户端首次启动会自动发起一次上报，失败后也不会重试。
-5. 用浏览器打开接口，输入用户名 `cyberpet` 和第 2 步的查看密码。默认返回总数和各平台数量，追加 `?detail=1&page=1` 可查看每页 100 条明细。
+当前客户端地址为 `https://wechat.chrison.cn/cyberpet-install.php`。静态网页可以继续部署到 Render。统计接口部署在原来的 PHP 主机，要求 PHP 8.1 或更高版本。
 
-## SQLite 与文本文件
+## 部署到原主机
 
-默认建库只依赖脚本所在目录的写权限。使用 `open_basedir` 时，把脚本所在目录保留在允许路径中即可，旧库位于允许范围外时可在服务器文件管理器中备份并迁移。使用默认目录时请留空 `CYBERPET_STATS_DB`。
+1. 备份原有 PHP 和统计目录。如果备份后仍有上报，切换前可重新导出并合并最新记录。
+2. 上传新版 `cyberpet-install.php` 和本地生成的私有 `cyberpet-stats-config.php`，放在原站点根目录同一位置。配置包含管理员密码和历史记录，仅上传到统计主机。若只安装空库，也可使用站点环境变量 `CYBERPET_STATS_TOKEN` 设置至少 24 字符的随机密码。
+3. 确认 PHP 对统计目录具有写权限。默认在脚本旁的 `cyberpet-stats/` 下建立随机命名的独立子目录，旧数据留在原处。
+4. 如主机使用 Nginx，请在站点的 `server` 区块加上以下规则，测试配置后重新加载。Apache 和 IIS 的保护文件由脚本写入。若主机允许，也可将 `CYBERPET_STATS_DIR` 设为站点根目录之外的绝对路径，父目录需存在且在 PHP 的 `open_basedir` 范围内。
 
-默认在 PHP 脚本旁自动创建 `cyberpet-stats/`，实际数据放在其中的 `data-<随机字符串>/`。数据库与文本文件可以从服务器文件管理器查看。
+   ```nginx
+   location ^~ /cyberpet-stats/ { deny all; }
+   location = /cyberpet-stats-config.php { deny all; }
+   ```
+
+5. 打开统计接口，浏览器提示登录时输入用户名 `cyberpet` 和本地生成的密码。登录会初始化文本统计并导入历史记录。也可通过 `Authorization: Bearer` 请求头访问。
+
+## 查询和文件
+
+默认返回安装总数、平台、版本和数据来源。追加 `?detail=1&page=1` 查看每页 100 条明细，或追加 `?file=total.txt` 等以下文件名读取对应文本。所有查询均需要密码。
 
 | 文件 | 内容 |
 | --- | --- |
-| `installations.sqlite3` | 统计数据库 |
-| `total.txt` | 去重后的安装总数 |
-| `by-platform.txt` | 各平台安装数 |
-| `recent-installs.txt` | 最近 1,000 条安装记录，字段以 Tab 分隔 |
+| `total.txt` | 总记录数 |
+| `by-platform.txt` | 各平台记录数 |
+| `by-version.txt` | 各版本记录数 |
+| `recent-installs.txt` | 最近 1,000 条记录 |
+| `installs.log` | 完整记录，以 Tab 分隔 |
 
-默认目录会写入 Apache 和 IIS 的访问限制。Nginx 站点请在对应的 `server` 配置中拒绝访问统计目录，例如：
+所有记录时间均为北京时间，带有 `+08:00` 偏移。带安装编号的记录按编号去重。早期日志没有安装编号，迁移时逐行保留，因此合计为记录数。
 
-```nginx
-location ^~ /cyberpet-stats/ { deny all; }
-```
+## 重新合并历史备份
 
-也可设置 `CYBERPET_STATS_DB` 指向站点根目录之外的 SQLite 绝对路径。若此前已使用该变量，保留原值即可沿用数据库，文本文件会写入其所在目录下的 `cyberpet-stats/`。旧版默认写在站点根目录上一级的数据库会在新版首次运行时合并。
-
-每条记录保存随机安装编号、平台、版本和首次上报时间。同一编号只计一次。重新安装或清空应用数据后可能生成新编号。服务器访问日志按站点自身配置管理。
+在源码根目录运行 `python3 scripts/import-install-stats.py --help` 查看参数。离线工具读取备份中的旧日志和 SQLite 记录，输出 TSV。运行中的统计服务只写文本与日志。服务器可以通过 `CYBERPET_STATS_SEED` 读取私有 TSV 文件，也可使用私有配置中的 `seed`。重复导入同一备份不会增加总数。
