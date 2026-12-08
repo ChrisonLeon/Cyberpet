@@ -9,3 +9,4 @@ android/local.properties
 *.keystore
 .DS_Store
 /server/local-stats/
+/.rollback/

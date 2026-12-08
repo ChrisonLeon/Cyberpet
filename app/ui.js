@@ -36,6 +36,7 @@
     action:()=>{},listen:()=>{}
   });
   const previewOnly=host.platform==='preview';
+  const windowsOverlay=overlay&&host.platform==='win32';
   let config=normalize(defaults);
   let mode='local';
   let enabled=false;
@@ -59,26 +60,83 @@
   const sensitive=target=>target instanceof Element && Boolean(target.closest('input[type="password"]'));
   let lastPoint;
   document.documentElement.classList.toggle('overlay',overlay);
+  $('overlay-grip').hidden=!windowsOverlay;
   $('pet').tabIndex=0;
+
+  function setupTabs(tablist,onSelect) {
+    const tabs=[...tablist.querySelectorAll('[role=tab]')];
+    function select(name,focus=false) {
+      const selected=tabs.find(tab=>tab.dataset.tab===name&&!tab.hidden);
+      if (!selected) return;
+      for (const tab of tabs) {
+        const active=tab===selected;
+        tab.setAttribute('aria-selected',String(active));
+        tab.tabIndex=active?0:-1;
+        $(tab.getAttribute('aria-controls')).hidden=!active;
+      }
+      if (focus) selected.focus();
+      onSelect?.(name);
+    }
+    for (const tab of tabs) tab.addEventListener('click',()=>select(tab.dataset.tab));
+    tablist.addEventListener('keydown',event=>{
+      const visible=tabs.filter(tab=>!tab.hidden);
+      const index=visible.indexOf(event.target);
+      if (index===-1||!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+      event.preventDefault();
+      const next=event.key==='Home'?0:event.key==='End'?visible.length-1:
+        (index+(event.key==='ArrowLeft'?-1:1)+visible.length)%visible.length;
+      select(visible[next].dataset.tab,true);
+    });
+    return select;
+  }
+
+  $('tab-desk').hidden=!desktop?.desk;
+  const selectControl=setupTabs($('control-tabs'),()=>{document.querySelector('.control-pages').scrollTop=0;});
+  const selectDesk=setupTabs($('desk-tabs'));
 
   function updatePrivacy() {
     const focused=document.hasFocus();
     scene.setPrivacy(config.privacy,'manual');
     scene.setPrivacy(focused&&sensitive(document.activeElement),'localProtected');
     scene.setPrivacy(externalPrivacy && (overlay || !focused),'protected');
+    desk?.refreshAlert();
+    play?.check();
     keyboardSound?.setVolume(config.muted||scene.private?0:config.keyVolume);
   }
 
   const scene=new CyberScene.Scene($('pet'),{
     settings:()=>config,overlay,
+    edgeFrameClock:()=>windowsOverlay&&floating,
     playAudio,stopAudio,keyAudio,
     badAvatar:()=>note('无法读取该头像，请选择其他图片。'),
     moveHead:(x,y,save)=>{
       config=normalize({...config,headX:x,headY:y});
       if (save) commit({headX:config.headX,headY:config.headY});
     },
-    moveWindow:(dx,dy)=>host.action('move',dx,dy)
+    moveWindow:(dx,dy)=>host.action('move',dx,dy),
+    startWindowMove:overlay&&desktop?()=>host.action('move-start'):null,
+    endWindowMove:overlay&&desktop?canceled=>host.action(canceled?'move-cancel':'move-end'):null
   });
+  const desk=desktop?.desk?createDeskTools(host,scene,overlay,{selectControl,selectDesk,startPlay:()=>play.request(),commit}):null;
+  const play=desktop?.deskPlay?createDeskPlay(host,scene,overlay,()=>desk?.closePopover(),message=>{
+    if (overlay) desk?.feedback(message);
+    else note(message);
+  }):null;
+
+  function setEdge(side) {
+    scene.setEdge(side);
+    if (overlay) {
+      if (side) document.documentElement.dataset.edge=side;
+      else delete document.documentElement.dataset.edge;
+      $('edge-return').hidden=!side;
+      desk?.closePopover();
+    }
+    desk?.refreshAlert();
+    play?.check();
+    lastPoint=null;
+  }
+  $('edge-return').addEventListener('click',()=>host.action('edge-return'));
+  scene.reducedMotion?.addEventListener?.('change',()=>desk?.refreshAlert());
 
   function stopAudio() {
     if (activeVoice) {
@@ -100,7 +158,7 @@
   }
 
   function keyAudio(code) {
-    if (config.muted||scene.private||config.keyVolume===0) return;
+    if (config.muted||scene.inputSuppressed||config.keyVolume===0) return;
     if (!context) unlockAudio();
     keyboardSound.play(config.keySound,config.keyVolume,code);
   }
@@ -204,8 +262,9 @@
     $('status-text').textContent=paused?'全局键盘暂缓反馈':title;
     $('status').dataset.live=String(['global','androidGlobal','mouse'].includes(mode));
     const missing=[needInput?'输入监控':'',needAccess?'辅助功能':''].filter(Boolean);
+    const moveHint=win?' 可拖动桌宠空白处，也可拖右下角齿轮旁的把手。':'';
     $('platform-hint').textContent=missing.length?
-      hint+' 键盘需要在系统设置中授予 Cyberpet「'+missing.join('」和「')+'」。授权后可重新检测或退出重开。':hint;
+      hint+' 键盘需要在系统设置中授予 Cyberpet「'+missing.join('」和「')+'」。授权后可重新检测或退出重开。':hint+moveHint;
     const diagnostic=$('input-diagnostic');
     const focusMessages={clear:'最近的外部焦点可显示按键',secureInput:'macOS 安全输入已接管键盘',
       protectedField:'最近的外部焦点是密码字段',focusUnknown:'最近的外部焦点未标记类型，按键继续联动'};
@@ -275,6 +334,7 @@
   function apply(settings) {
     const previous=config;
     config=normalize(settings);
+    if (scene.edge&&previous.edgeClimb!=='on'&&config.edgeClimb==='on') scene.restartEdgeClimb(true);
     if (config.avatar?.id!==previous.avatar?.id) void scene.avatar(config.avatar?host.asset(config.avatar.id):null);
     if (config.audio?.id!==previous.audio?.id) {
       stopAudio();
@@ -308,7 +368,14 @@
     if (!event || typeof event!=='object') return;
     switch (event.type) {
       case 'settings': apply(event.settings); break;
-      case 'system': mode=event.mode;floating=event.floating;enabled=Boolean(event.enabled);permissions=event.permissions;drawSystem();break;
+      case 'desk': desk?.receive(event);play?.setDesk(event.desk);break;
+      case 'openDesk': desk?.show(event.target);break;
+      case 'deskCelebrate': scene.celebrate();break;
+      case 'deskPreview': desk?.preview(event.kind,event.label);break;
+      case 'deskPlay': play?.start();break;
+      case 'edge': setEdge(event.side);break;
+      case 'edge-frame': if (windowsOverlay&&floating&&scene.edge) scene.paint(performance.now());break;
+      case 'system': mode=event.mode;floating=event.floating;enabled=Boolean(event.enabled);permissions=event.permissions;desk?.setFloating(floating);play?.setFloating(floating);drawSystem();break;
       case 'stats': stats=event.state;statsProblem=event.problem??'';drawStats();break;
       case 'update': update=event.update;drawUpdate();break;
       case 'inputCheck': $('input-check-result').hidden=false;$('input-check-result').textContent=event.text;break;
@@ -397,7 +464,7 @@
   document.addEventListener('pointerdown',unlockAudio,{once:true,passive:true});
   document.addEventListener('keydown',event=>{
     if (event.defaultPrevented||event.repeat||event.metaKey||event.ctrlKey||event.altKey||
-        scene.private||sensitive(event.target)||!lookup(event.code)) return;
+        scene.inputSuppressed||sensitive(event.target)||!lookup(event.code)) return;
     const rage=!event.isComposing&&!control(event.target)&&!qrDialog.open;
     if (rage&&['Space','ArrowDown','ArrowUp'].includes(event.code)&&event.target===$('pet')) event.preventDefault();
     scene.key(event.code,true,rage);
@@ -405,8 +472,9 @@
   });
 
   document.addEventListener('pointermove',event=>{
+    if (scene.inputSuppressed) {lastPoint=null;return;}
     const point={x:event.clientX,y:event.clientY};
-    if (lastPoint&&!scene.private) {
+    if (lastPoint) {
       const dx=point.x-lastPoint.x,dy=point.y-lastPoint.y;
       scene.pointer(dx,dy);
       host.localInput?.({type:'move',dx,dy});
@@ -417,7 +485,7 @@
   document.addEventListener('pointercancel',()=>{lastPoint=null;});
   document.addEventListener('visibilitychange',()=>{lastPoint=null;});
   function localMouseButton(name,active) {
-    if (scene.private) return;
+    if (scene.inputSuppressed) return;
     scene.mouseButton(name,active);
     host.localInput?.({type:'button',name,active});
   }
@@ -447,5 +515,11 @@
     drawStats();
     drawUpdate();
     $('panel').hidden=false;
+    setEdge(state.edge??null);
+    desk?.setFloating(floating);
+    desk?.receive(state);
+    play?.setFloating(floating);
+    play?.setDesk(state.desk);
+    desk?.ready();
   }).catch(()=>{drawControls();drawSystem();$('panel').hidden=false;note('无法读取已保存的设置。');});
 })();

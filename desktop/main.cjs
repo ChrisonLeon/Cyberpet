@@ -1,5 +1,5 @@
 'use strict';
-const {app,BrowserWindow,Menu,Tray,nativeImage,dialog,ipcMain,protocol,screen,session,shell,net}=require('electron');
+const {app,BrowserWindow,Menu,Tray,nativeImage,dialog,ipcMain,protocol,screen,session,shell,net,powerMonitor}=require('electron');
 const fs=require('node:fs');
 const fsp=require('node:fs/promises');
 const path=require('node:path');
@@ -10,6 +10,8 @@ const {pathToFileURL}=require('node:url');
 const {pets,normalize,headSettings,mediaName,lookup,clamp,douyin}=require('../app/model.js');
 const {registerInstall,statsFailure}=require('./install-stats.cjs');
 const {checkUpdate}=require('./updates.cjs');
+const deskTools=require('./desk-tools.cjs');
+const {edgeSide,peekBounds}=require('./edge-dock.cjs');
 
 protocol.registerSchemesAsPrivileged([{scheme:'cyberpet',privileges:{standard:true,secure:true,supportFetchAPI:true,corsEnabled:true,stream:true}}]);
 app.commandLine.appendSwitch('disable-background-networking');
@@ -20,6 +22,7 @@ const mime={png:'image/png',apng:'image/png',gif:'image/gif',webp:'image/webp',j
 const imageFormats=Object.keys(mime).filter(ext=>mime[ext].startsWith('image/'));
 const audioFormats=Object.keys(mime).filter(ext=>mime[ext].startsWith('audio/'));
 const wayland=process.platform==='linux'&&(process.env.XDG_SESSION_TYPE==='wayland'||Boolean(process.env.WAYLAND_DISPLAY));
+const windows=process.platform==='win32';
 let panel;
 let pet;
 let tray;
@@ -43,26 +46,110 @@ let media;
 let position;
 let quitting=false;
 let movingRemainder={x:0,y:0};
+let petDrag;
+let nativeDragStart;
+let edge;
+let edgeClock;
+let desk=deskTools.restore();
+let deskFile;
+let deskTimer;
+let deskRevision=0;
+let deskSuspended=false;
 const page=path.join(__dirname,'..','app','index.html');
 const preload=path.join(__dirname,'preload.cjs');
 
-function getState() { return {settings,mode,floating:Boolean(pet?.isVisible()),privacy,privacyReason,lastExternalReason,enabled,permissions,stats,statsProblem,installed:app.isPackaged,version:app.getVersion(),update:{...update,url:undefined}}; }
+function getState() { return {settings,mode,floating:Boolean(pet?.isVisible()),privacy,privacyReason,lastExternalReason,enabled,permissions,stats,statsProblem,installed:app.isPackaged,version:app.getVersion(),update:{...update,url:undefined},desk,deskRevision,edge:edge?.side??null}; }
 function send(win,event) { if (win&&!win.isDestroyed()) win.webContents.send('event',event); }
 function broadcast(event) { send(panel,event);send(pet,event); }
 function status() {
   if (quitting) return;
   const floating=Boolean(pet?.isVisible());
   broadcast({type:'system',mode,floating,enabled,permissions});
+  syncWindowsEdgeClock();
   syncTray(floating);
 }
 function syncTray(floating) {
   if (quitting||!tray||tray.isDestroyed()) return;
+  const focus=desk.focus;
+  const pending=!desk.quiet&&!['running','paused'].includes(focus?.status)&&Object.values(desk.reminders).some(rule=>rule.pending);
+  const deskLabel=pending?'桌边工具 · 有提醒':!desk.quiet&&focus?.status==='done'?'桌边工具 · 已到点':'桌边工具';
+  const trayAction=type=>()=>{
+    try {updateDesk({type,id:focus?.id,minutes:25,title:focus?.title});}
+    catch {openDesk();send(panel,{type:'notice',text:'桌边工具保存失败，请重试。'});}
+  };
+  const quickFocus=focus?.status==='running'?{label:'暂停计时',click:trayAction('pause')}:
+    focus?.status==='paused'?{label:'继续计时',click:trayAction('resume')}:
+    {label:'开始 25 分钟专注',click:trayAction('start')};
   tray.setContextMenu(Menu.buildFromTemplate([
     {label:'打开控制面板',click:createPanel},
     {label:floating?'隐藏桌宠':'显示桌宠',click:showPet},
+    ...(edge?[{label:'桌宠归位',click:leaveEdge}]:[]),
+    {label:deskLabel,submenu:[{label:'打开桌边工具',click:()=>openDesk()},quickFocus,
+      {label:'桌面纪念册',click:()=>openDesk('album')},
+      {label:'20 秒摸鱼',click:()=>{
+        if (!pet?.isVisible()) createPanel();
+        if (!launchDeskPlay()) send(panel,{type:'notice',text:'请在专注或静音结束后再摸鱼。'});
+      }},
+      ...(focus?[{label:'结束计时',click:trayAction('end')}]:[]),
+      {label:'演示静音',type:'checkbox',checked:desk.quiet,click:item=>{
+        try {updateDesk({type:'quiet',active:item.checked});}
+        catch {syncTray(floating);openDesk();}
+      }}]},
     {type:'separator'},
     {label:'退出 Cyberpet',click:()=>app.quit()}
   ]));
+}
+
+function openDesk(target='tools') {
+  createPanel();
+  const window=panel;
+  const reveal=()=>send(window,{type:'openDesk',target});
+  if (window.webContents.isLoading()) window.webContents.once('did-finish-load',reveal);
+  else reveal();
+}
+
+function launchDeskPlay() {
+  if (edge||desk.quiet||privacy||settings.privacy||
+      (desk.focus?.kind==='focus'&&['running','paused'].includes(desk.focus.status))) return false;
+  const window=pet?.isVisible()?pet:panel;
+  if (!window||window.isDestroyed()) return false;
+  const launch=()=>send(window,{type:'deskPlay'});
+  if (window.webContents.isLoading()) window.webContents.once('did-finish-load',launch);
+  else launch();
+  return true;
+}
+
+function updateDesk(action,animate=true) {
+  const now=Date.now();
+  const advanced=deskTools.advance(desk,now);
+  const next=deskTools.apply(advanced,action,now);
+  try {
+    if (next!==desk) {
+      const temp=deskFile+'.tmp';
+      fs.writeFileSync(temp,JSON.stringify(next),{mode:0o600});
+      fs.renameSync(temp,deskFile);
+      const completed=desk.focus?.status==='running'&&advanced.focus?.status==='done';
+      desk=next;
+      deskRevision++;
+      broadcast({type:'desk',desk,deskRevision});
+      if (animate&&completed&&!desk.quiet&&!privacy&&!settings.privacy) {
+        send(pet?.isVisible()?pet:panel?.isVisible()?panel:null,{type:'deskCelebrate'});
+      }
+      syncTray(Boolean(pet?.isVisible()));
+    }
+  } finally {
+    clearTimeout(deskTimer);
+    const due=deskTools.nextDeadline(desk);
+    if (Number.isFinite(due)&&!deskSuspended) {
+      deskTimer=setTimeout(reconcileDesk,Math.min(30_000,Math.max(due<=now?1000:0,due-Date.now())));
+    }
+  }
+  return {desk,deskRevision};
+}
+
+function reconcileDesk(animate=true) {
+  try {updateDesk(null,animate);}
+  catch (error) {console.error('Could not save desk tools:',error.message);}
 }
 function createTray() {
   const asset=process.platform==='darwin'?'CyberpetTemplate.png':'tray.png';
@@ -102,18 +189,105 @@ function settingsChanged(previousScale=settings.scale) {
   positionPet();
   broadcast({type:'settings',settings});
 }
-function geometry() {
-  const area=(position?screen.getDisplayNearestPoint(position):screen.getPrimaryDisplay()).workArea;
+function geometry(displayPoint=position,dragging=false) {
+  const display=displayPoint?screen.getDisplayNearestPoint(displayPoint):screen.getPrimaryDisplay();
+  const area=dragging?{...display.workArea,x:display.bounds.x,width:display.bounds.width}:display.workArea;
   const ratio=Math.min(settings.scale/100,area.width/540,area.height/355);
   const width=Math.round(540*ratio),height=Math.round(355*ratio);
   return {x:clamp(position?.x??area.x+area.width-width-25,area.x,area.x+area.width-width),
     y:clamp(position?.y??area.y+area.height-height-18,area.y,area.y+area.height-height),width,height};
 }
-function positionPet() {
+function positionPet(displayPoint,dragging=false) {
   if (!pet||pet.isDestroyed()||wayland) return;
-  const next=geometry();
+  const display=edge&&screen.getAllDisplays().find(item=>item.id===edge.displayId);
+  if (edge&&!display) {leaveEdge();return;}
+  const next=display?peekBounds(display,edge.anchorY,edge.side,edge.expanded):geometry(displayPoint,dragging);
   const current=pet.getBounds();
-  if (['x','y','width','height'].some(key=>next[key]!==current[key])) pet.setBounds(next,false);
+  if (['x','y','width','height'].some(key=>next[key]!==current[key])) {
+    pet.setBounds(next,false);
+    refreshWindowsEdge();
+  }
+}
+
+function refreshWindowsEdge() {
+  const dock=edge,window=pet;
+  if (!windows||!dock||!window||window.isDestroyed()||!window.isVisible()||dock.refresh||quitting) return;
+  dock.refresh=setImmediate(()=>{
+    dock.refresh=null;
+    if (quitting||edge!==dock||pet!==window||window.isDestroyed()||!window.isVisible()) return;
+    window.setAlwaysOnTop(true,'pop-up-menu');
+    window.moveTop();
+    window.webContents.invalidate();
+  });
+}
+
+function syncWindowsEdgeClock() {
+  if (!windows) return;
+  const visible=()=>!quitting&&edge&&pet&&!pet.isDestroyed()&&pet.isVisible();
+  if (!visible()) {
+    clearInterval(edgeClock);
+    edgeClock=undefined;
+  } else if (!edgeClock) {
+    edgeClock=setInterval(()=>{
+      if (!visible()) {syncWindowsEdgeClock();return;}
+      send(pet,{type:'edge-frame'});
+      pet.webContents.invalidate();
+    },50);
+  }
+}
+
+function tryEdge(display,start) {
+  const bounds=pet.getBounds();
+  const side=edgeSide(bounds,display.bounds);
+  if (!side||!start||Math.hypot(bounds.x-start.x,bounds.y-start.y)<6) return;
+  edge={side,displayId:display.id,anchorY:bounds.y+bounds.height/2,expanded:false};
+  position={x:start.x,y:start.y};
+  if (windows) pet.setFocusable(false);
+  positionPet();
+  broadcast({type:'edge',side});
+  refreshWindowsEdge();
+  syncWindowsEdgeClock();
+  syncTray(true);
+}
+
+function leaveEdge() {
+  if (!edge) return;
+  edge=null;
+  syncWindowsEdgeClock();
+  if (windows&&pet&&!pet.isDestroyed()) {
+    pet.setFocusable(true);
+    pet.setSkipTaskbar(true);
+    pet.setAlwaysOnTop(true,'floating');
+  }
+  positionPet();
+  broadcast({type:'edge',side:null});
+  syncTray(Boolean(pet?.isVisible()));
+}
+
+function movePetDrag(action,x,y) {
+  if (!pet||pet.isDestroyed()||!pet.isVisible()||wayland||edge) return;
+  if (action==='move-start') {
+    const start=pet.getBounds();
+    const pointer=screen.getCursorScreenPoint();
+    petDrag={x:pointer.x-start.x,y:pointer.y-start.y,start};
+  } else if (action==='move-cancel') {
+    petDrag=undefined;
+  } else if (petDrag) {
+    const anchored=windows||process.platform==='darwin';
+    const pointer=anchored?screen.getCursorScreenPoint():undefined;
+    if (anchored) {
+      position={x:pointer.x-petDrag.x,y:pointer.y-petDrag.y};
+      positionPet(pointer,true);
+      const bounds=pet.getBounds();
+      position={x:bounds.x,y:bounds.y};
+    } else if (action==='move') movePet(x,y);
+    if (action==='move-end') {
+      const display=pointer?screen.getDisplayNearestPoint(pointer):screen.getDisplayMatching(pet.getBounds());
+      const start=petDrag.start;
+      petDrag=undefined;
+      tryEdge(display,start);
+    }
+  }
 }
 function movePet(dx,dy) {
   if (!pet||wayland||!Number.isFinite(dx)||!Number.isFinite(dy)||Math.abs(dx)>1200||Math.abs(dy)>1200) return;
@@ -121,14 +295,14 @@ function movePet(dx,dy) {
   const mx=dx+movingRemainder.x,my=dy+movingRemainder.y;
   position={x:x+Math.trunc(mx),y:y+Math.trunc(my)};
   movingRemainder={x:mx-Math.trunc(mx),y:my-Math.trunc(my)};
-  positionPet();
+  positionPet(undefined,true);
   const bounds=pet.getBounds();
   position={x:bounds.x,y:bounds.y};
 }
 
 function createPanel() {
   if (panel&&!panel.isDestroyed()) { panel.show();panel.focus();return; }
-  panel=new BrowserWindow({width:1040,height:880,minWidth:370,minHeight:480,title:'Cyberpet',
+  panel=new BrowserWindow({width:1000,height:680,minWidth:370,minHeight:480,title:'Cyberpet',
     backgroundColor:'#16151d',webPreferences:{preload,sandbox:true,contextIsolation:true}});
   panel.loadFile(page);
   panel.on('close',event=>{
@@ -137,16 +311,35 @@ function createPanel() {
   panel.on('closed',()=>{panel=null;});
 }
 function showPet() {
-  if (pet?.isVisible()) {pet.hide();status();return;}
-  if (pet&&!pet.isDestroyed()) {pet.showInactive();status();return;}
+  if (pet?.isVisible()) {
+    if (edge?.expanded) {edge.expanded=false;positionPet();}
+    pet.hide();status();return;
+  }
+  if (pet&&!pet.isDestroyed()) {pet.showInactive();refreshWindowsEdge();status();return;}
   pet=new BrowserWindow({...geometry(),show:false,transparent:true,frame:false,resizable:false,hasShadow:false,
-    alwaysOnTop:true,skipTaskbar:true,focusable:wayland||mode!=='global',title:'Cyberpet 桌宠',
+    alwaysOnTop:true,skipTaskbar:true,focusable:windows||wayland||mode!=='global',title:'Cyberpet 桌宠',
     webPreferences:{preload,sandbox:true,contextIsolation:true,backgroundThrottling:false}});
   if (process.platform==='darwin') pet.setVisibleOnAllWorkspaces(true,{visibleOnFullScreen:true});
   pet.loadFile(page,{query:{overlay:'1'}});
   pet.once('ready-to-show',()=>{pet?.showInactive();status();});
   const created=pet;
-  created.on('closed',()=>{if (pet===created) {pet=null;status();}});
+  created.on('hide',()=>{petDrag=undefined;nativeDragStart=undefined;syncWindowsEdgeClock();});
+  if (windows) {
+    created.on('blur',refreshWindowsEdge);
+    created.on('will-move',event=>{
+      if (edge) {event.preventDefault();return;}
+      nativeDragStart??=created.getBounds();
+    });
+    created.on('moved',()=>{
+      if (pet!==created||created.isDestroyed()||!nativeDragStart) return;
+      const start=nativeDragStart;
+      nativeDragStart=undefined;
+      const bounds=created.getBounds();
+      position={x:bounds.x,y:bounds.y};
+      tryEdge(screen.getDisplayMatching(bounds),start);
+    });
+  }
+  created.on('closed',()=>{if (pet===created) {petDrag=undefined;pet=null;leaveEdge();status();}});
 }
 
 function nativeResource(name) {
@@ -161,7 +354,7 @@ function stopHelper() {
   permissions=null;
   lastExternalReason='';
   mode=wayland?'wayland':'local';
-  pet?.setFocusable(true);
+  if (!windows) pet?.setFocusable(true);
   setPrivacy(false);
   if (!quitting) status();
 }
@@ -184,7 +377,7 @@ function cursorInside(win) {
 }
 function inputEvent(event) {
   if (event.type==='privacy') {setPrivacy(event.active===true,event.reason??'');return;}
-  if (settings.privacy) return;
+  if (edge||settings.privacy||desk.quiet||desk.focus?.status==='running') return;
   const focused=panel?.isFocused()?panel:pet?.isFocused()?pet:null;
   const recipient=pet?.isVisible()?pet:panel?.isVisible()?panel:null;
   if (!recipient) return;
@@ -197,7 +390,7 @@ function inputEvent(event) {
 }
 function setInputMode(next) {
   mode=next;
-  pet?.setFocusable(next!=='global');
+  if (!windows) pet?.setFocusable(next!=='global');
   status();
   if (inputCheck&&next!=='starting') {
     clearTimeout(inputCheck);
@@ -332,6 +525,8 @@ else {
   app.on('activate',createPanel);
   app.on('before-quit',()=>{
     quitting=true;
+    syncWindowsEdgeClock();
+    clearTimeout(deskTimer);
     clearTimeout(inputCheck);
     inputCheck=undefined;
     stopHelper();
@@ -345,6 +540,12 @@ else {
     media=path.join(data,'media');
     fs.mkdirSync(media,{recursive:true,mode:0o700});
     saveFile=path.join(data,'settings.json');
+    deskFile=path.join(data,'desk-tools.json');
+    try {desk=deskTools.restore(JSON.parse(fs.readFileSync(deskFile,'utf8')));}
+    catch (error) {if (error.code!=='ENOENT') console.error('Could not load desk tools:',error.message);}
+    reconcileDesk(false);
+    powerMonitor.on('suspend',()=>{deskSuspended=true;clearTimeout(deskTimer);});
+    powerMonitor.on('resume',()=>{deskSuspended=false;reconcileDesk(false);});
     try {
       const previous=JSON.parse(fs.readFileSync(saveFile,'utf8'));
       settings=normalize(previous.settings);
@@ -379,8 +580,17 @@ else {
       {role:'editMenu',label:'编辑'}
     ]));
     ipcMain.handle('get',event=>validSender(event)?getState():{});
+    ipcMain.handle('desk',(event,action)=>validSender(event)?updateDesk(action):undefined);
+    ipcMain.handle('deskPlay',event=>validSender(event)&&launchDeskPlay());
+    ipcMain.handle('deskPreview',(event,kind,label)=>{
+      if (!validSender(event)||event.sender!==panel?.webContents||!['water','walk','rest'].includes(kind)||
+          desk.quiet||['running','paused'].includes(desk.focus?.status)||privacy||settings.privacy||
+          Object.values(desk.reminders).some(rule=>rule.pending)) return false;
+      send(pet?.isVisible()?pet:panel,{type:'deskPreview',kind,label:typeof label==='string'?label.trim().slice(0,32):''});
+      return true;
+    });
     ipcMain.on('localInput',(event,input)=>{
-      if (settings.privacy||!validSender(event)) return;
+      if (edge||settings.privacy||desk.quiet||desk.focus?.status==='running'||!validSender(event)) return;
       const fromPanel=event.sender===panel?.webContents;
       const source=fromPanel?panel:pet;
       const recipient=fromPanel?pet:panel;
@@ -419,8 +629,16 @@ else {
     });
     ipcMain.on('action',(event,action,x,y)=>{
       if (!validSender(event)) return;
-      if (action==='move'&&event.sender===pet?.webContents) movePet(x,y);
+      if (event.sender===pet?.webContents) {
+        if (['move-start','move','move-end','move-cancel'].includes(action)) movePetDrag(action,x,y);
+        if (action==='edge-return') leaveEdge();
+        if (action==='edge-controls'&&edge&&edge.expanded!==(x===true)) {
+          edge.expanded=x===true;
+          positionPet();
+        }
+      }
       if (action==='panel') createPanel();
+      if (action==='deskPanel') openDesk(['note','reminder','album'].includes(x)?x:'tools');
       if (event.sender!==panel?.webContents) return;
       if (action==='overlay') showPet();
       if (action==='quit') app.quit();
@@ -451,7 +669,7 @@ else {
     createPanel();
     if (enabled&&!wayland) startHelper();
     sendInstallStats();
-    screen.on('display-metrics-changed',positionPet);
-    screen.on('display-removed',positionPet);
+    screen.on('display-metrics-changed',()=>positionPet());
+    screen.on('display-removed',()=>positionPet());
   });
 }

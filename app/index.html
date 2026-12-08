@@ -9,9 +9,12 @@
 <link rel="stylesheet" href="style.css">
 <script src="model.js" defer></script>
 <script src="art.js" defer></script>
+<script src="desk-stickers.js" defer></script>
 <script src="scene.js" defer></script>
 <script src="mahjong-sample.js" defer></script>
 <script src="key-audio.js" defer></script>
+<script src="desk-play.js" defer></script>
+<script src="desk-tools-ui.js" defer></script>
 <script src="ui.js" defer></script>
 </head>
 <body>
@@ -28,17 +31,80 @@
       <div class="preview-header"><div><p class="kicker">桌面预览</p><h2 id="pet-name"></h2></div><span class="theme" id="theme"></span></div>
       <div class="stage" id="stage">
         <canvas id="pet" aria-label="桌宠动画"></canvas>
+        <aside id="desk-alert" aria-label="桌宠提醒" hidden>
+          <p id="desk-alert-text" role="status"></p>
+          <div id="desk-alert-actions" class="system-buttons"></div>
+        </aside>
+        <section id="desk-play" aria-label="20 秒摸鱼" hidden>
+          <div class="play-line"><strong>20 秒摸鱼</strong><span id="play-clock" role="timer"></span><button type="button" class="quiet" id="play-close">退出</button></div>
+          <div class="play-line"><button type="button" id="play-pass">推回纸团</button><span id="play-status" role="status"></span></div>
+        </section>
+        <div class="overlay-grip" id="overlay-grip" hidden aria-hidden="true">⠿</div>
+        <button type="button" id="edge-return" hidden aria-label="退出巡游并归位">归位</button>
+        <div id="desk-overlay" hidden>
+          <div class="edge-links">
+            <button type="button" id="desk-toggle" aria-expanded="false" aria-controls="desk-popover">桌边</button>
+            <button type="button" class="edge-link" id="edge-note" hidden aria-label="查看侧边便签">便签</button>
+            <button type="button" class="edge-link" id="edge-album" hidden aria-label="打开贴纸纪念册">贴纸</button>
+          </div>
+          <section id="desk-popover" aria-label="桌边工具" hidden></section>
+        </div>
         <button class="floating" id="pet-menu" type="button" title="打开控制面板" aria-label="打开控制面板">⚙</button>
       </div>
       <div class="preview-actions">
         <button type="button" class="primary" id="overlay">显示桌宠</button>
         <button type="button" id="rage">试试暴走</button>
         <button type="button" id="petting">摸摸它</button>
+        <button type="button" class="quiet" id="play-start" hidden>20 秒摸鱼</button>
       </div>
       <p class="hint" id="platform-hint"></p>
       <p class="hint" id="scene-hint">轻点脑袋会触发暴走，按住轻抚能让它开心。</p>
     </section>
     <section class="controls" aria-label="桌宠设置">
+      <div class="control-tabs" id="control-tabs" role="tablist" aria-label="设置分类">
+        <button type="button" id="tab-appearance" role="tab" aria-selected="true" aria-controls="control-appearance" data-tab="appearance">外观</button>
+        <button type="button" id="tab-desk" role="tab" aria-selected="false" aria-controls="control-desk" data-tab="desk" tabindex="-1" hidden>桌边</button>
+        <button type="button" id="tab-sound" role="tab" aria-selected="false" aria-controls="control-sound" data-tab="sound" tabindex="-1">声音</button>
+        <button type="button" id="tab-system" role="tab" aria-selected="false" aria-controls="control-system" data-tab="system" tabindex="-1">系统</button>
+        <button type="button" id="tab-about" role="tab" aria-selected="false" aria-controls="control-about" data-tab="about" tabindex="-1">关于</button>
+      </div>
+      <div class="control-pages">
+      <div id="control-desk" role="tabpanel" aria-labelledby="tab-desk" class="control-page" hidden>
+      <section id="desk-panel" class="card desk-panel" aria-label="桌边工具" hidden>
+        <div class="desk-tabs" id="desk-tabs" role="tablist" aria-label="桌边工具">
+          <button type="button" id="desk-tab-tools" role="tab" aria-selected="true" aria-controls="desk-page-tools" data-tab="tools">专注</button>
+          <button type="button" id="desk-tab-note" role="tab" aria-selected="false" aria-controls="desk-page-note" data-tab="note" tabindex="-1">便签</button>
+          <button type="button" id="desk-tab-reminder" role="tab" aria-selected="false" aria-controls="desk-page-reminder" data-tab="reminder" tabindex="-1">提醒</button>
+          <button type="button" id="desk-tab-album" role="tab" aria-selected="false" aria-controls="desk-page-album" data-tab="album" tabindex="-1">纪念册</button>
+        </div>
+        <div id="desk-page-tools" role="tabpanel" aria-labelledby="desk-tab-tools">
+          <div id="desk-panel-controls"></div>
+        </div>
+        <div id="desk-page-note" role="tabpanel" aria-labelledby="desk-tab-note" hidden>
+        <form id="desk-note" class="desk-form">
+          <label class="field">回桌便签<textarea id="desk-note-value" maxlength="240" rows="2" placeholder="回来先做什么？"></textarea></label>
+          <div class="system-buttons"><button type="submit">保存便签</button><button type="button" id="desk-note-clear" class="quiet">完成并清除</button></div>
+        </form>
+        </div>
+        <div id="desk-page-reminder" role="tabpanel" aria-labelledby="desk-tab-reminder" hidden>
+        <form id="desk-reminder" class="desk-form">
+          <label class="row">模板<select id="desk-reminder-id"><option value="water">喝水</option><option value="walk">起来走走</option><option value="rest">休息一下</option></select></label>
+          <label class="field">提醒名称<input id="desk-reminder-label" maxlength="32" type="text"></label>
+          <label class="field">几分钟后提醒<input type="number" id="desk-reminder-minutes" min="1" max="1440" value="30" required></label>
+          <label class="check"><input type="checkbox" id="desk-reminder-repeat">确认后按同样间隔重复</label>
+          <div class="system-buttons"><button type="submit">设置提醒</button><button type="button" class="quiet" id="desk-reminder-preview">试看桌宠提醒</button></div>
+        </form>
+        <div id="desk-rules"></div>
+        </div>
+        <div id="desk-page-album" role="tabpanel" aria-labelledby="desk-tab-album" hidden>
+          <div class="album-header"><h2>桌面纪念册</h2><output id="album-count"></output></div>
+          <div id="album-grid" class="album-grid"></div>
+        </div>
+        <p id="desk-quiet-note" class="hint" hidden>演示静音已开启。可在「专注」里关闭。</p>
+        <p class="notice" id="desk-panel-notice" role="status"></p>
+      </section>
+      </div>
+      <div id="control-appearance" role="tabpanel" aria-labelledby="tab-appearance" class="control-page">
       <div class="card">
         <h2>选择伙伴</h2><div id="animals" class="animals"></div>
         <label class="range">整体大小 <output id="scale-out"></output><input type="range" id="scale" min="55" max="150"></label>
@@ -54,6 +120,8 @@
         <div class="row"><label class="check"><input type="checkbox" id="headLocked">锁定脑袋位置</label><button type="button" class="quiet" id="head-reset">重置位置</button></div>
         <label class="row">脖子配饰<select id="accessory"><option value="none">无</option><option value="bell">铃铛</option><option value="collar">项圈</option><option value="bow">蝴蝶结</option></select></label>
       </div>
+      </div>
+      <div id="control-sound" role="tabpanel" aria-labelledby="tab-sound" class="control-page" hidden>
       <div class="card">
         <h2>暴走反应</h2>
         <div class="file-row"><button type="button" id="audio">选择配音</button><span id="audio-name">未选择 · 使用默认叫声</span><button type="button" class="quiet" id="audio-clear">移除</button></div>
@@ -68,6 +136,8 @@
         <label class="range">键盘音量 <output id="keyVolume-out"></output><input type="range" id="keyVolume" min="0" max="100"></label>
         <div class="row"><label class="check"><input type="checkbox" id="muted">静音</label><button type="button" class="quiet" id="preview-key-sound">试听轴体</button></div>
       </div>
+      </div>
+      <div id="control-system" role="tabpanel" aria-labelledby="tab-system" class="control-page" hidden>
       <div class="card">
         <h2>隐私与系统</h2>
         <label class="row switch"><span>手动隐私模式</span><input type="checkbox" id="privacy"></label>
@@ -93,7 +163,8 @@
         </div>
         <p class="hint" id="update-result" aria-live="polite" hidden></p>
       </section>
-      <p class="notice" id="notice" role="status"></p>
+      </div>
+      <div id="control-about" role="tabpanel" aria-labelledby="tab-about" class="control-page" hidden>
       <section class="card author" aria-labelledby="author-title">
         <h2 id="author-title">关于作者</h2>
         <div class="author-profile"><div><strong>目的地</strong><p class="hint">抖音号 Destination_L</p></div>
@@ -107,12 +178,36 @@
         <p class="hint" id="stats-result" aria-live="polite" hidden></p>
         <div class="system-buttons"><button type="button" id="retry-stats" hidden>重试安装统计</button></div>
       </section>
+      </div>
+      </div>
+      <p class="notice" id="notice" role="status"></p>
     </section>
   </div>
   <dialog id="qr-dialog" class="qr-dialog" aria-labelledby="qr-title">
     <div class="row"><h2 id="qr-title"></h2><button type="button" class="quiet" id="qr-close" autofocus>关闭</button></div>
     <img id="qr-image" alt="">
   </dialog>
+  <template id="desk-controls">
+    <div class="desk-controls">
+      <div class="row"><strong data-role="status"></strong><span class="desk-clock" data-role="clock" role="timer"></span></div>
+      <p class="desk-task" data-role="task" hidden></p>
+      <div class="system-buttons" data-role="actions"></div>
+      <div data-role="reminders" aria-live="polite"></div>
+      <div data-role="sidePreview" aria-live="polite" hidden></div>
+      <div class="system-buttons" data-role="menu"></div>
+      <div data-role="edgeMotion" class="desk-edge-motion" hidden>
+        <span>巡游攀爬</span>
+        <div class="system-buttons" role="group" aria-label="巡游攀爬">
+          <button type="button" data-climb="system" aria-pressed="true">跟随系统</button>
+          <button type="button" data-climb="on" aria-pressed="false">开启</button>
+          <button type="button" data-climb="off" aria-pressed="false">关闭</button>
+        </div>
+        <p data-role="edgeMotionPaused" hidden>系统已关闭动画。</p>
+      </div>
+      <p class="desk-note-read" data-role="note" hidden></p>
+      <p class="notice" data-role="notice" role="status"></p>
+    </div>
+  </template>
 </main>
 </body>
 </html>

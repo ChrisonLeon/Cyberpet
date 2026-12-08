@@ -7,10 +7,11 @@ function parts(value) {
   return value.replace(/^v/,'').split('.').map(Number);
 }
 function selectUpdate(release,current,platform,arch) {
-  const available=parts(release?.tag_name), installed=parts(current);
+  const prerelease=typeof current==='string'?current.match(/^([^-]+)-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*$/):null;
+  const available=parts(release?.tag_name), installed=parts(prerelease?.[1]??current);
   if (!available||!installed||release.draft||release.prerelease) return {state:'none'};
   const difference=available.findIndex((value,index)=>value!==installed[index]);
-  if (difference<0||available[difference]<installed[difference]) return {state:'latest'};
+  if (difference<0?!prerelease:available[difference]<installed[difference]) return {state:'latest'};
   const version=available.join('.');
   const base='Cyberpet-'+version;
   const preferred={

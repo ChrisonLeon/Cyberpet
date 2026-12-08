@@ -14,11 +14,13 @@
    location = /cyberpet-stats-config.php { deny all; }
    ```
 
-5. 打开统计接口，浏览器提示登录时输入用户名 `cyberpet` 和本地生成的密码。登录会初始化文本统计并导入历史记录。也可通过 `Authorization: Bearer` 请求头访问。
+5. 打开统计接口的 `?status=1`，确认返回版本 `text-unified-1` 和密钥模式 `external`。私有单文件部署包显示 `embedded`。然后打开 `?login=1`，输入本地生成的密钥。登录会初始化文本统计并导入历史记录。程序可继续使用用户名 `cyberpet` 的 HTTP Basic 认证，或使用 `Authorization: Bearer` 请求头。
 
 ## 查询和文件
 
-默认返回安装总数、平台、版本和数据来源。追加 `?detail=1&page=1` 查看每页 100 条明细，或追加 `?file=total.txt` 等以下文件名读取对应文本。所有查询均需要密码。
+浏览器登录后进入统计总览，点击「查看安装明细」可按北京时间浏览上报时间、版本号、系统、架构和来源。点击时间表头可切换排序，每页 50 条。原始记录未提供架构时显示「—」。
+
+接口默认返回安装总数、平台、版本和数据来源。追加 `?detail=1&page=1` 查看每页 100 条明细，或追加 `?file=total.txt` 等以下文件名读取对应文本。所有查询均需要密码。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -33,3 +35,11 @@
 ## 重新合并历史备份
 
 在源码根目录运行 `python3 scripts/import-install-stats.py --help` 查看参数。离线工具读取备份中的旧日志和 SQLite 记录，输出 TSV。运行中的统计服务只写文本与日志。服务器可以通过 `CYBERPET_STATS_SEED` 读取私有 TSV 文件，也可使用私有配置中的 `seed`。重复导入同一备份不会增加总数。
+
+## 保留旧客户端上报
+
+先把 `cyberpet-install.php` 上传到原站点根目录，确认 `?status=1` 返回 `text-unified-1`，再覆盖同目录的 `pet-install.php`。私有部署使用双文件包中的两个文件，以沿用已有密钥和备份数据。
+
+旧客户端继续通过 `pet-install.php?k=…&v=…&p=…` 上报，成功仍返回 `ok 数字`。新版仍向 `cyberpet-install.php` 发送 JSON POST。两种上报都直接写入统一统计，明细里会将通过旧接口新增的记录标为「旧版客户端」。
+
+`pet-install-log.txt`、`pet-install-count.txt` 和 `pet-install-stats.txt` 停止生成和更新。部署时保留 `cyberpet-stats/` 和原有的旧日志，服务可从站点根目录或 `pet-install/` 子目录补录历史记录。重复读取同一日志不会增加总数。旧客户端没有安装编号，每次有效请求仍按一次旧版上报计数。
