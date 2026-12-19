@@ -12,7 +12,8 @@
     "native": "node scripts/build-native.cjs",
     "dist": "npm run native && electron-builder",
     "dist:web": "node scripts/build-web.cjs",
-    "check": "node scripts/check.cjs"
+    "check": "node scripts/check.cjs",
+    "release": "node scripts/release.cjs"
   },
   "devDependencies": {
     "electron": "45.5.0",

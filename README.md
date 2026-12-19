@@ -77,10 +77,16 @@ gradle -p android :app:assembleDebug
 
 运行 `npm run dist:web` 后，将 `dist/web` 中的内容上传到静态网站目录，支持部署在子目录。独立产品仓库的入口为 `index.html`，打开即可试玩。带有 `website/` 官网源码的工作区会同时构建官网与 `demo.html` 试玩页。生产官网部署自 [CyberpetWeb](https://github.com/ChrisonLeon/CyberpetWeb)。
 
-### 夸克网盘发布
-
-在发布机安装并授权[夸克网盘官方工具](https://www.quark.cn/documents/help/quark-drive-skill)。将验收合格的安装包和对应的 `SHA256SUMS.txt` 放入 `dist/`，然后运行 `node scripts/publish-quark.cjs`。如果工具安装在其他位置，可通过 `CYBERPET_QUARK_CLI` 指定 `quark-drive.cjs` 的绝对路径。脚本会核对安装包校验值，按系统生成公开分享链接，并重新读取分享内容，核对文件名和大小。可以保留 `dist/` 中的续传状态后重跑，已成功上传的包会被跳过。
-
-发布机完成校验后，使用 `dist/quark-downloads.json` 更新官网对应的下载卡片。夸克授权留在发布机，网站只使用已验证的公开分享链接。
-
 网页的键鼠互动在当前浏览器页面内运行，设置保存在当前浏览器。安装统计接口单独部署在 PHP 主机，方法见 [安装统计服务](server/README.md)。
+
+## 一键发布到夸克和官网
+
+在发布机安装并授权[夸克网盘官方工具](https://www.quark.cn/documents/help/quark-drive-skill)，并配置 CyberpetWeb 仓库的 Git 推送权限。如果夸克工具安装在其他位置，可以通过 `CYBERPET_QUARK_CLI` 指定 `quark-drive.cjs` 的绝对路径。
+
+打包和验收完成后，将同版本的 Windows x64 / ARM64、macOS Intel / Apple 芯片、Linux amd64（DEB 和 TAR.GZ）/ ARM64（DEB）、Android 调试 APK、网页 ZIP 以及对应的 `SHA256SUMS.txt` 放入 `dist/`。网页 ZIP 从 `npm run dist:web` 生成的 `dist/web` 根目录打包。
+
+```sh
+npm run release
+```
+
+命令会校验本地文件，上传到夸克，核对公开分享的可达性、文件名、大小和文件标识，再从夸克回读并核对所有文件的 SHA-256。全部通过后才更新官网的下载链接、版本号、Linux 安装示例和在线试玩，并推送 CyberpetWeb 的 `main` 分支。如果任一步核验失败，官网继续提供原有下载。重试时保留 `dist/` 中的上传状态即可复用已上传文件和分享链接。也可运行 `npm run release -- /path/to/dist` 发布指定目录中已验收的产物。

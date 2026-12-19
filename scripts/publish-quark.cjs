@@ -4,15 +4,13 @@ const assert=require('node:assert/strict');
 const {spawn}=require('node:child_process');
 const {createHash}=require('node:crypto');
 const {createReadStream}=require('node:fs');
-const {readFile,rename,stat,writeFile}=require('node:fs/promises');
-const {homedir}=require('node:os');
+const {mkdir,mkdtemp,readFile,rename,rm,stat,writeFile}=require('node:fs/promises');
+const {homedir,tmpdir}=require('node:os');
 const path=require('node:path');
 const {createInterface}=require('node:readline');
 const {version}=require('../package.json');
 
 const cli=process.env.CYBERPET_QUARK_CLI||path.join(homedir(),'.codex','skills','quarkclouddrive','scripts','quark-drive.cjs');
-const dist=path.resolve(process.argv[2]||'dist');
-const stateFile=path.join(dist,`.quark-${version}.json`);
 const groups={
   'windows-x64':[`Cyberpet-${version}-windows-x64.exe`],
   'windows-arm64':[`Cyberpet-${version}-windows-arm64.exe`],
@@ -23,6 +21,20 @@ const groups={
   android:[`Cyberpet-${version}-android-debug.apk`],
   web:[`Cyberpet-${version}-web.zip`]
 };
+const sharePattern=/^https:\/\/pan\.quark\.cn\/s\/[a-zA-Z0-9]+\/?$/;
+
+async function fileHash(file) {
+  const hash=createHash('sha256');
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return hash.digest('hex');
+}
+
+async function checkPublicLink(url) {
+  assert.match(url,sharePattern);
+  const response=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(15000)});
+  if (response.body) await response.body.cancel();
+  assert.ok(response.ok&&response.headers.get('content-type')?.includes('text/html'),`Cannot open Quark share: ${url}`);
+}
 
 async function quark(args,onFile=async()=>{}) {
   const proc=spawn(process.execPath,[cli,...args],{stdio:['ignore','pipe','inherit']});
@@ -44,25 +56,29 @@ async function quark(args,onFile=async()=>{}) {
   return result.data;
 }
 
-async function main() {
+async function readPackages(dist,requireAll) {
   const checksums=await readFile(path.join(dist,'SHA256SUMS.txt'),'utf8');
-  const hashes=Object.fromEntries(checksums.trim().split(/\r?\n/).map(line=>{
+  const hashes=new Map();
+  for (const line of checksums.trim().split(/\r?\n/)) {
     const [,hash,filename]=/^([a-f0-9]{64})  ([\w.-]+)$/.exec(line)||[];
-    assert.ok(filename,'Invalid SHA256SUMS.txt entry');
-    return [filename,hash];
-  }));
-  const selected=Object.entries(groups).filter(([,files])=>files.some(name=>Object.hasOwn(hashes,name)));
+    assert.ok(filename&&!hashes.has(filename),'Invalid or duplicate SHA256SUMS.txt entry');
+    hashes.set(filename,hash);
+  }
+  const selected=Object.entries(groups).filter(([,files])=>requireAll||files.some(name=>hashes.has(name)));
   assert.ok(selected.length,'No matching release packages in SHA256SUMS.txt');
   const names=selected.flatMap(([,files])=>files);
   const sizes={};
   for (const name of names) {
     const file=path.join(dist,name);
-    const hash=createHash('sha256');
-    for await (const chunk of createReadStream(file)) hash.update(chunk);
-    assert.equal(hash.digest('hex'),hashes[name],`${name} failed checksum verification`);
+    assert.ok(hashes.has(name),`Missing package in SHA256SUMS.txt: ${name}`);
+    assert.equal(await fileHash(file),hashes.get(name),`${name} failed checksum verification`);
     sizes[name]=(await stat(file)).size;
   }
+  return {checksums,hashes,selected,names,sizes};
+}
 
+async function uploadAndShare(dist,{checksums,hashes,selected,names,sizes},verifyDownload) {
+  const stateFile=path.join(dist,`.quark-${version}.json`);
   const releaseHash=createHash('sha256').update(checksums).digest('hex');
   let state;
   try { state=JSON.parse(await readFile(stateFile,'utf8')); }
@@ -88,23 +104,62 @@ async function main() {
     });
   }
 
+  const links={};
   for (const [id,files] of selected) {
     for (const name of files) assert.ok(state.files[name],`Missing Quark upload for ${name}`);
     if (!state.links[id]) {
       const share=await quark(['share',...files.map(name=>state.files[name]),'--title',`Cyberpet ${version} ${id}`,'--url-type','1','--expired-type','1']);
-      assert.match(share.share_url,/^https:\/\/pan\.quark\.cn\/s\/[a-zA-Z0-9]+\/?$/);
+      assert.match(share.share_url,sharePattern);
       state.links[id]=share.share_url;
       await save();
     }
     const detail=await quark(['share-detail','--url',state.links[id]]);
     assert.deepEqual(detail.files.map(file=>file.filename).sort(),[...files].sort());
-    for (const {filename,size} of detail.files) assert.equal(Number(size),sizes[filename]);
+    for (const {filename,fid,size} of detail.files) {
+      assert.equal(fid,state.files[filename],`Quark share points to a different file: ${filename}`);
+      assert.equal(Number(size),sizes[filename],`Quark share contains an unexpected file size: ${filename}`);
+    }
+    links[id]=state.links[id];
   }
-  await writeFile(path.join(dist,'quark-downloads.json'),JSON.stringify({version,links:state.links},null,2)+'\n');
+
+  if (verifyDownload) {
+    await Promise.all(Object.values(links).map(checkPublicLink));
+    const download=await mkdtemp(path.join(tmpdir(),'cyberpet-quark-verify-'));
+    try {
+      for (const name of names) {
+        const copy=path.join(download,name);
+        await quark(['download','--fid',state.files[name],'--output-dir',download]);
+        assert.equal(await fileHash(copy),hashes.get(name),`Quark copy failed checksum verification: ${name}`);
+        await rm(copy);
+        console.log(`Verified Quark file ${name}`);
+      }
+    } finally {
+      await rm(download,{recursive:true,force:true});
+    }
+  }
+
+  const manifest={version,links};
+  await writeFile(path.join(dist,'quark-downloads.json'),JSON.stringify(manifest,null,2)+'\n');
   console.log(`Verified ${selected.length} Quark links in ${path.join(dist,'quark-downloads.json')}`);
+  return manifest;
 }
 
-main().catch(error=>{
-  console.error(error.message);
-  process.exitCode=1;
-});
+async function publishQuark(dist,{requireAll=false,verifyDownload=false}={}) {
+  const packages=await readPackages(dist,requireAll);
+  const lock=path.join(dist,`.quark-${version}.lock`);
+  await mkdir(lock);
+  try {
+    return await uploadAndShare(dist,packages,verifyDownload);
+  } finally {
+    await rm(lock,{recursive:true,force:true});
+  }
+}
+
+module.exports={groups,publishQuark,sharePattern};
+
+if (require.main===module) {
+  publishQuark(path.resolve(process.argv[2]||'dist')).catch(error=>{
+    console.error(error.message);
+    process.exitCode=1;
+  });
+}
