@@ -1,6 +1,6 @@
 'use strict';
 (() => {
-  const {pets,sets,keyboards,equipment,defaults,normalize,lookup,headSettings}=CyberModel;
+  const {pets,sets,keyboards,equipment,characterPresets,defaults,normalize,lookup,headSettings}=CyberModel;
   const $=id=>document.getElementById(id);
   const overlay=new URLSearchParams(location.search).has('overlay');
   const android=globalThis.CyberAndroid;
@@ -53,6 +53,7 @@
   let context;
   let keyboardSound;
   let voice;
+  let purrSound;
   let activeVoice;
   let previewElement;
   let audioUnlock=false;
@@ -107,7 +108,7 @@
   const scene=new CyberScene.Scene($('pet'),{
     settings:()=>config,overlay,
     edgeFrameClock:()=>windowsOverlay&&floating,
-    playAudio,stopAudio,keyAudio,
+    playAudio,stopAudio,keyAudio,playPurr,
     badAvatar:()=>note('无法读取该头像，请选择其他图片。'),
     moveHead:(x,y,save)=>{
       config=normalize({...config,headX:x,headY:y});
@@ -139,6 +140,7 @@
   scene.reducedMotion?.addEventListener?.('change',()=>desk?.refreshAlert());
 
   function stopAudio() {
+    stopPurr();
     if (activeVoice) {
       activeVoice.pause();
       activeVoice.currentTime=0;
@@ -146,6 +148,23 @@
     }
     previewElement?.stop?.();
     previewElement=null;
+  }
+
+  function stopPurr() {
+    if (!purrSound || purrSound.paused) return;
+    purrSound.pause();
+    purrSound.currentTime=0;
+  }
+
+  function playPurr() {
+    if (!config.purr||config.muted||scene.inputSuppressed||scene.reminder||activeVoice) return;
+    if (!purrSound) {
+      purrSound=new Audio('assets/purr.wav');
+      purrSound.volume=.65;
+    }
+    if (!purrSound.paused) return;
+    purrSound.currentTime=0;
+    void purrSound.play().catch(()=>{});
   }
 
   function unlockAudio() {
@@ -165,6 +184,7 @@
 
   function playAudio() {
     if (config.muted) return;
+    stopPurr();
     if (voice) {
       if (activeVoice===voice) return;
       const playing=voice;
@@ -216,6 +236,13 @@
 
   function note(message='') { $('notice').textContent=message; }
 
+  function selectedMedia(settings, kind) {
+    const preset=characterPresets[settings.characterPreset];
+    if (preset) return preset[kind];
+    const asset=settings[kind];
+    return asset&&{name:asset.name,url:host.asset(asset.id)};
+  }
+
   function drawControls() {
     const p=pets[config.pet];
     $('pet-name').textContent=p.name;
@@ -224,15 +251,19 @@
     for (const id of ['scale','headScale','avatarOutline','gear','keyboardLayout','orientation','accessory','message','keySound','keyVolume']) {
       if ($(id).value!==String(config[id])) $(id).value=config[id];
     }
-    for (const id of ['headLocked','privacy','muted']) $(id).checked=config[id];
+    for (const id of ['headLocked','privacy','muted','purr']) $(id).checked=config[id];
     for (const id of ['scale','headScale','keyVolume']) $(id+'-out').value=config[id]+'%';
     $('preview-key-sound').disabled=config.muted||config.privacy||config.keyVolume===0;
+    const usingPreset=Boolean(config.characterPreset);
+    $('character-preset').textContent=usingPreset?'恢复自定义搭配':'一键换成白小纯';
+    $('character-preset-hint').textContent=usingPreset?'当前使用白小纯头像和配音。恢复后可以继续编辑原来的搭配。':'白小纯头像和「能别放屁吗」配音。';
     for (const kind of ['audio','avatar']) {
-      const media=config[kind];
+      const media=selectedMedia(config,kind);
       $(kind+'-name').textContent=media?.name??(kind==='avatar'?'默认头像':'未选择 · 使用默认叫声');
-      $(kind+'-clear').disabled=!media;
+      $(kind).disabled=previewOnly||usingPreset;
+      $(kind+'-clear').disabled=!media||usingPreset;
     }
-    $('avatar-outline-row').hidden=!config.avatar;
+    $('avatar-outline-row').hidden=!selectedMedia(config,'avatar');
     $('avatarOutline-out').value=config.avatarOutline===0?'无':config.avatarOutline+' px';
     $('head-reset').disabled=config.headLocked||(config.headX===0&&config.headY===0);
     $('scene-hint').textContent=config.headLocked?'轻点脑袋触发暴走，长按或来回抚摸会让它开心。':'拖动脑袋调整位置，轻点触发暴走，原地长按可抚摸。';
@@ -335,10 +366,12 @@
     const previous=config;
     config=normalize(settings);
     if (scene.edge&&previous.edgeClimb!=='on'&&config.edgeClimb==='on') scene.restartEdgeClimb(true);
-    if (config.avatar?.id!==previous.avatar?.id) void scene.avatar(config.avatar?host.asset(config.avatar.id):null);
-    if (config.audio?.id!==previous.audio?.id) {
+    const avatar=selectedMedia(config,'avatar')?.url;
+    if (avatar!==selectedMedia(previous,'avatar')?.url) void scene.avatar(avatar??null);
+    const audioUrl=selectedMedia(config,'audio')?.url;
+    if (audioUrl!==selectedMedia(previous,'audio')?.url) {
       stopAudio();
-      voice=config.audio?new Audio(host.asset(config.audio.id)):null;
+      voice=audioUrl?new Audio(audioUrl):null;
       if (voice) {
         const audio=voice;
         audio.preload='metadata';
@@ -350,6 +383,7 @@
       }
     }
     if (config.muted) stopAudio();
+    else if (!config.purr) stopPurr();
     updatePrivacy();
     drawControls();
   }
@@ -422,9 +456,9 @@
     $(id).addEventListener('change',()=>commit({[id]:Number($(id).value)}));
   }
   for (const id of ['gear','keyboardLayout','orientation','accessory','message','keySound']) $(id).addEventListener('change',()=>commit({[id]:$(id).value}));
-  for (const id of ['headLocked','privacy','muted']) $(id).addEventListener('change',()=>commit({[id]:$(id).checked}));
+  for (const id of ['headLocked','privacy','muted','purr']) $(id).addEventListener('change',()=>commit({[id]:$(id).checked}));
+  $('character-preset').addEventListener('click',()=>commit({characterPreset:config.characterPreset?'':'baixiaochun'}));
   for (const id of ['avatar','audio']) {
-    $(id).disabled=previewOnly;
     $(id).addEventListener('click',async()=>{
       try { await host.importMedia(id); }
       catch { note('无法导入文件，请使用受支持的格式。'); }
@@ -483,7 +517,10 @@
   },{passive:true});
   document.documentElement.addEventListener('pointerleave',()=>{lastPoint=null;});
   document.addEventListener('pointercancel',()=>{lastPoint=null;});
-  document.addEventListener('visibilitychange',()=>{lastPoint=null;});
+  document.addEventListener('visibilitychange',()=>{
+    lastPoint=null;
+    if (document.hidden) stopPurr();
+  });
   function localMouseButton(name,active) {
     if (scene.inputSuppressed) return;
     scene.mouseButton(name,active);

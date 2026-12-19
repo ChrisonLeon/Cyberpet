@@ -20,9 +20,15 @@
     retro:{name:'复古米灰',case:'#867466',rim:'#b8a691',deck:'#827161',main:'#efe1c6',mods:'#c3b49c',accent:'#c8a294',glow:'#fff2a8',mouse:'#aa9580',detail:'retro'}
   };
   const equipment=settings=>sets[settings.gear==='match'?settings.pet:settings.gear];
+  const characterPresets = {
+    baixiaochun: {
+      avatar: {name:'白小纯',url:'assets/baixiaochun.png'},
+      audio: {name:'白小纯 · 能别放屁吗',url:'assets/baixiaochun.mp3'}
+    }
+  };
   const douyin='https://v.douyin.com/TynhJBIGu9k/';
   const bodyOutline=4;
-  const defaults = {pet:'black', gear:'match', keyboardLayout:'full108', scale:100, orientation:'reverse', headScale:100, avatarOutline:bodyOutline, headLocked:true, headX:0, headY:0, accessory:'none', avatar:null, audio:null, message:'', keySound:'mahjong', keyVolume:45, muted:false, privacy:false, edgeClimb:'system'};
+  const defaults = {pet:'black', gear:'match', keyboardLayout:'full108', scale:100, orientation:'reverse', headScale:100, avatarOutline:bodyOutline, headLocked:true, headX:0, headY:0, accessory:'none', avatar:null, audio:null, characterPreset:'', message:'', keySound:'mahjong', keyVolume:45, purr:true, muted:false, privacy:false, edgeClimb:'system'};
   const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
   const mediaName = /^[a-f0-9-]{36}\.(png|apng|gif|webp|jpg|jpeg|avif|mp3|wav|ogg|m4a|aac|flac|opus)$/;
   function normalize(source = {}) {
@@ -30,6 +36,7 @@
     for (const [key, value] of Object.entries(source ?? {})) {
       if (!Object.hasOwn(defaults, key)) continue;
       if (key === 'pet' && Object.hasOwn(pets, value)) settings.pet = value;
+      if (key === 'characterPreset' && typeof value==='string' && Object.hasOwn(characterPresets,value)) settings[key]=value;
       if (key === 'gear' && (value==='match' || Object.hasOwn(sets,value))) settings.gear=value;
       if (key === 'keyboardLayout' && Object.hasOwn(keyboards,value)) settings.keyboardLayout=value;
       if (key === 'keySound' && ['mahjong','blue','mokugyo','catpaw'].includes(value)) settings[key] = value;
@@ -37,7 +44,7 @@
       if (key === 'orientation' && ['reverse','forward'].includes(value)) settings.orientation = value;
       if (key === 'edgeClimb' && ['system','on','off'].includes(value)) settings.edgeClimb = value;
       if (key === 'accessory' && ['none','bell','collar','bow'].includes(value)) settings.accessory = value;
-      if (['headLocked','muted','privacy'].includes(key) && typeof value === 'boolean') settings[key] = value;
+      if (['headLocked','purr','muted','privacy'].includes(key) && typeof value === 'boolean') settings[key] = value;
       if (key === 'message' && typeof value === 'string') settings.message = value.slice(0, 80);
       if (['scale','headScale','avatarOutline','headX','headY'].includes(key) && Number.isFinite(value)) {
         const bounds = {scale:[55,150],headScale:[55,160],avatarOutline:[0,12],headX:[-130,130],headY:[-36,68]};
@@ -144,7 +151,7 @@
     const settings=normalize(source);
     return Object.fromEntries(headFields.map(field=>[field,settings[field]]));
   }
-  const api = {pets, sets, keyboards, equipment, douyin, defaults, bodyOutline, clamp, normalize, headSettings, keys, lookup, mediaName};
+  const api = {pets, sets, keyboards, equipment, characterPresets, douyin, defaults, bodyOutline, clamp, normalize, headSettings, keys, lookup, mediaName};
   if (typeof module !== 'undefined') module.exports = api;
   else globalThis.CyberModel = api;
 })();

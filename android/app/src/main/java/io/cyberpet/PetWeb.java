@@ -24,7 +24,9 @@ final class PetWeb extends WebView {
     }
 
     private static final String DOMAIN = "cyberpet.local";
-    private static final Set<String> STATIC = PetState.set("index.html","style.css","model.js","art.js","scene.js","mahjong-sample.js","key-audio.js","ui.js","assets/wechat-pay.jpg","assets/alipay.jpg");
+    private static final Set<String> STATIC = PetState.set(
+        "index.html","style.css","model.js","art.js","scene.js","mahjong-sample.js","key-audio.js","ui.js",
+        "assets/wechat-pay.jpg","assets/alipay.jpg","assets/baixiaochun.png","assets/baixiaochun.mp3","assets/purr.wav");
 
     @SuppressLint({"SetJavaScriptEnabled","AddJavascriptInterface"})
     PetWeb(Context context, Host host, boolean overlay) {
@@ -46,9 +48,17 @@ final class PetWeb extends WebView {
                     if (path.startsWith("/app/")) {
                         String name=path.substring(5);
                         if (!STATIC.contains(name)) return missing();
-                        String mime=name.endsWith(".js")?"application/javascript":name.endsWith(".css")?"text/css":
-                            name.endsWith(".jpg")?"image/jpeg":"text/html";
-                        return new WebResourceResponse(mime,mime.equals("image/jpeg")?null:"UTF-8",context.getAssets().open(name));
+                        String mime=switch (name.substring(name.lastIndexOf('.')+1)) {
+                            case "js" -> "application/javascript";
+                            case "css" -> "text/css";
+                            case "jpg" -> "image/jpeg";
+                            case "png" -> "image/png";
+                            case "mp3" -> "audio/mpeg";
+                            case "wav" -> "audio/wav";
+                            default -> "text/html";
+                        };
+                        String encoding=mime.startsWith("text/")||mime.equals("application/javascript")?"UTF-8":null;
+                        return new WebResourceResponse(mime,encoding,context.getAssets().open(name));
                     }
                     if (path.startsWith("/media/")) {
                         String id=path.substring(7);

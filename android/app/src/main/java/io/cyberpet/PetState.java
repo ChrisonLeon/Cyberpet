@@ -21,7 +21,7 @@ final class PetState {
     static volatile PetOverlay overlay;
     static final Pattern ASSET = Pattern.compile("[a-f0-9-]{36}\\.(png|apng|gif|webp|jpg|jpeg|avif|mp3|wav|ogg|m4a|aac|flac|opus)");
     private static final Set<String> SETTINGS = set("pet","gear","keyboardLayout","scale","orientation","headScale","avatarOutline","headLocked","headX","headY",
-        "accessory","avatar","audio","message","keySound","keyVolume","muted","privacy");
+        "accessory","avatar","audio","characterPreset","message","keySound","keyVolume","purr","muted","privacy");
     private static final Set<String> PETS = set("black","white","orange","calico","guinea");
     private static final String[] HEAD_FIELDS = {"avatar","headScale","avatarOutline","headLocked","headX","headY"};
     static final Set<String> IMAGES = set("png","apng","gif","webp","jpg","jpeg","avif");

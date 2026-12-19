@@ -355,6 +355,7 @@
       if (this.inputSuppressed || this.mode==='rage') return;
       this.mode = ['happy','tickle','roll'][this.laps++%3];
       this.until = performance.now() + 1350;
+      this.options.playPurr?.();
     }
 
     pointer(dx,dy) {

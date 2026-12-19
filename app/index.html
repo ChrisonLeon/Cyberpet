@@ -114,6 +114,8 @@
       </div>
       <div class="card">
         <h2>头像与配饰</h2>
+        <div class="row"><span>角色预设</span><button type="button" id="character-preset">一键换成白小纯</button></div>
+        <p class="hint" id="character-preset-hint">白小纯头像和「能别放屁吗」配音。</p>
         <div class="file-row"><button type="button" id="avatar">选择头像</button><span id="avatar-name">默认头像</span><button type="button" class="quiet" id="avatar-clear">移除</button></div>
         <label class="range" id="avatar-outline-row" hidden>头像描边 <output id="avatarOutline-out"></output><input type="range" id="avatarOutline" min="0" max="12" step="0.5"></label>
         <label class="range">脑袋大小 <output id="headScale-out"></output><input type="range" id="headScale" min="55" max="160"></label>
@@ -134,6 +136,7 @@
           <option value="mokugyo">木鱼</option><option value="catpaw">奶猫爪</option>
         </select></label>
         <label class="range">键盘音量 <output id="keyVolume-out"></output><input type="range" id="keyVolume" min="0" max="100"></label>
+        <label class="check"><input type="checkbox" id="purr">摸头时播放呼噜声</label>
         <div class="row"><label class="check"><input type="checkbox" id="muted">静音</label><button type="button" class="quiet" id="preview-key-sound">试听轴体</button></div>
       </div>
       </div>

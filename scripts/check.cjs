@@ -24,6 +24,15 @@ assert.equal(normalize({privacy:true}).privacy,true);
 assert.equal(normalize({avatar:{id:'../../secret',name:'secret'}}).avatar,null);
 assert.equal(normalize({headLocked:'false'}).headLocked,true);
 assert.equal(normalize().orientation,'reverse');
+assert.equal(normalize().characterPreset,'');
+assert.equal(normalize({characterPreset:'baixiaochun'}).characterPreset,'baixiaochun');
+assert.equal(normalize({characterPreset:'__proto__'}).characterPreset,'');
+assert.equal(normalize({characterPreset:'../../avatar'}).characterPreset,'');
+assert.equal(normalize().purr,true);
+assert.equal(normalize({purr:false}).purr,false);
+for (const asset of Object.values(model.characterPresets.baixiaochun)) {
+  assert.ok(readFileSync(path.join(root,'app',asset.url)).length>0,asset.url);
+}
 assert.equal(normalize().edgeClimb,'system');
 assert.equal(normalize({edgeClimb:'on'}).edgeClimb,'on');
 assert.equal(normalize({edgeClimb:'invalid'}).edgeClimb,'system');
@@ -200,8 +209,8 @@ function checkPlayInput() {
     window:{addEventListener:()=>{}}};
   runInNewContext(readFileSync(path.join(root,'app','scene.js'),'utf8'),context);
   const canvas={getContext:()=>({}),addEventListener:()=>{}};
-  let played=0;
-  const scene=new context.CyberScene.Scene(canvas,{settings:normalize,keyAudio:()=>played++,stopAudio:()=>{}});
+  let played=0,purrs=0;
+  const scene=new context.CyberScene.Scene(canvas,{settings:normalize,keyAudio:()=>played++,stopAudio:()=>{},playPurr:()=>purrs++});
   const input=()=>{
     scene.pointer(30,20);
     scene.mouseButton('left',true);
@@ -217,6 +226,8 @@ function checkPlayInput() {
   scene.mouse.y=scene.mouse.ty;
   scene.setPlay({});
   input();
+  scene.pet();
+  assert.equal(purrs,0);
   assert.equal(scene.mouse.x,0);
   assert.equal(scene.mouse.y,0);
   assert.equal(scene.mouse.tx,0);
@@ -233,6 +244,8 @@ function checkPlayInput() {
   assert.equal(played,2);
   scene.setEdge('right');
   input();
+  scene.pet();
+  assert.equal(purrs,0);
   assert.equal(scene.mouse.time,-Infinity);
   assert.equal(scene.buttons.size,0);
   assert.equal(scene.hits.size,0);
@@ -240,6 +253,12 @@ function checkPlayInput() {
   scene.setEdge(null);
   input();
   assert.equal(scene.buttons.size,3);
+  scene.pet();
+  assert.equal(purrs,1);
+  scene.setPrivacy(true);
+  scene.pet();
+  assert.equal(purrs,1);
+  scene.setPrivacy(false);
   assert.equal(played,3);
 }
 checkPlayInput();
