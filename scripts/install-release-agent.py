@@ -47,6 +47,7 @@ def install(args):
         'ProgramArguments': ['/usr/bin/python3', str(WORKER), '--state', str(state), '--node', node,
                              '--android-tools', str(tools), '--keystore', str(keystore), '--certificate', match[1]],
         'EnvironmentVariables': {'PATH': str(Path(node).parent) + ':/usr/bin:/bin:/usr/sbin:/sbin',
+                                 'CODEX_CI': '1',
                                  'PYTHONDONTWRITEBYTECODE': '1'},
         'StandardOutPath': str(state / 'publisher.log'), 'StandardErrorPath': str(state / 'publisher.log'),
     }

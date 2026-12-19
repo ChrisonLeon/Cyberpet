@@ -83,7 +83,7 @@ gradle -p android :app:assembleDebug
 
 发布新版本时，先提交版本号和 Android 的版本号、版本编号，再在 GitHub 打开 [Publish Cyberpet](https://github.com/ChrisonLeon/Cyberpet/actions/workflows/publish.yml)，选择 `main` 并点击 **Run workflow**。勾选 `verify_only` 可走完打包、原生 ARM64 验收和 Mac 交接，同时核对 Android 签名，不上传产物或改动官网。
 
-GitHub 验收通过后，已授权的 Mac 会校验下载的 GitHub 产物、沿用原签名重新签署 APK，并运行下方发布命令。GitHub 的 **Wait for Mac publisher** 会显示最终结果。发布时让这台 Mac 保持联网、唤醒并登录。如果超时或失败，可以在 GitHub 选 **Re-run all jobs**。本机详细日志在 `~/Library/Application Support/Cyberpet Release/publisher.log`。
+GitHub 验收通过后，已授权的 Mac 会校验下载的 GitHub 产物、沿用原签名重新签署 APK，并运行下方发布命令。GitHub 的 **Wait for Mac publisher** 会显示最终结果。发布时让这台 Mac 保持联网、唤醒并登录。如果只在 Mac 发布步骤超时或失败，可选 **Re-run failed jobs** 复用已经验收的产物。构建或验收失败时，可重新运行完整工作流。本机详细日志在 `~/Library/Application Support/Cyberpet Release/publisher.log`。
 
 ### 配置发布机
 

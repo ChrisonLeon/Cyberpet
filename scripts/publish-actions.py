@@ -124,17 +124,15 @@ def sign_android(config, stage, original, final, release):
     print(f'Verified Android update signing and version in {stage.name}', flush=True)
 
 
-def collect(config, token, run, stage):
+def collect(config, token, run, stage, prepared_attempt, available):
     run_id, attempt = run['id'], run['run_attempt']
-    artifacts = api(token, f'/actions/runs/{run_id}/artifacts?per_page=100')['artifacts']
-    available = {item['name']: item for item in artifacts if not item['expired']}
-    plan = f'Cyberpet-release-request-{attempt}'
+    plan = f'Cyberpet-release-request-{prepared_attempt}'
     plan_zip = stage / 'request.zip'
     download(token, available[plan], plan_zip)
     request_file = stage / 'request.json'
     extract(plan_zip, 'request.json', request_file)
     release = json.loads(request_file.read_text())
-    checked(release['runId'] == run_id and release['attempt'] == attempt and release['sha'] == run['head_sha'],
+    checked(release['runId'] == run_id and release['attempt'] == prepared_attempt and release['sha'] == run['head_sha'],
             'Release information does not match the approved build')
     version = release['version']
     checked(re.fullmatch(r'\d+\.\d+\.\d+', version) and type(release['verifyOnly']) is bool
@@ -172,20 +170,31 @@ def collect(config, token, run, stage):
     return release, env
 
 
-def publish_one(config, token, run):
-    stage = config.state / f"{run['id']}-{run['run_attempt']}"
-    stage.mkdir(mode=0o700, exist_ok=True)
+def verify_quark(config, env):
+    cli = env.get('CYBERPET_QUARK_CLI') or Path.home() / '.codex/skills/quarkclouddrive/scripts/quark-drive.cjs'
+    result = subprocess.run([str(config.node), str(cli), 'get-user-info'], capture_output=True, timeout=30, text=True, env=env)
+    response = next((json.loads(line) for line in result.stdout.splitlines() if line.startswith('{')), {})
+    checked(result.returncode == 0 and response.get('code') == 0,
+            f"Quark authorization check failed ({response.get('code', result.returncode)}): {response.get('msg', 'no result')}")
+
+
+def publish_one(config, token, run, prepared_attempt):
     print(f"Preparing GitHub run {run['id']} attempt {run['run_attempt']}", flush=True)
     report(token, run, 'pending', 'Mac publisher is verifying release assets')
     try:
-        release, env = collect(config, token, run, stage)
+        verify_quark(config, os.environ)
+        artifacts = api(token, f"/actions/runs/{run['id']}/artifacts?per_page=100")['artifacts']
+        available = {item['name']: item for item in sorted(artifacts,key=lambda a: a['created_at']) if not item['expired']}
+        # GitHub reports reused jobs with the new attempt number, but keeps their original artifacts.
+        prepared_attempt = next((attempt for attempt in range(prepared_attempt, 0, -1)
+                                 if f'Cyberpet-release-request-{attempt}' in available), None)
+        checked(prepared_attempt, 'No package manifest is available from a successful preparation job')
+        stage = config.state / f"{run['id']}-{prepared_attempt}"
+        stage.mkdir(mode=0o700, exist_ok=True)
+        release, env = collect(config, token, run, stage, prepared_attempt, available)
         current = api(token, f"/actions/runs/{run['id']}")
         checked(eligible(current, run['workflow_id']) and current['run_attempt'] == run['run_attempt'], 'GitHub release stopped')
         if release['verifyOnly']:
-            cli = Path.home() / '.codex/skills/quarkclouddrive/scripts/quark-drive.cjs'
-            result = subprocess.check_output([str(config.node), str(cli), 'get-user-info'], timeout=30, text=True)
-            checked(any(json.loads(line).get('code') == 0 for line in result.splitlines() if line.startswith('{')),
-                    'Quark is not authorized on this Mac')
             description = 'Packages and Mac hand-off verified; no website changes'
         else:
             subprocess.run([str(config.node), str(PROJECT / 'scripts/release.cjs'), str(stage)],
@@ -209,15 +218,22 @@ def run_once(config):
         if not eligible(run, workflow['id']):
             continue
         jobs = api(token, f"/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=30")['jobs']
-        ready = any(job['name'] == 'Prepare verified packages' and job['conclusion'] == 'success' for job in jobs)
         waiting = any(job['name'] == 'Wait for Mac publisher' and job['status'] == 'in_progress' for job in jobs)
-        if not (ready and waiting):
+        if not waiting:
             continue
         statuses = api(token, f"/commits/{run['head_sha']}/statuses?per_page=100")
         latest = next((item for item in statuses if item['context'] == status_context(run) and item['creator']['id'] == OWNER_ID), None)
-        if not latest or latest['state'] == 'pending':
-            publish_one(config, token, run)
-            return
+        if latest and latest['state'] != 'pending':
+            continue
+        for attempt in range(run['run_attempt'], 0, -1):
+            attempt_jobs = jobs if attempt == run['run_attempt'] else api(
+                token, f"/actions/runs/{run['id']}/attempts/{attempt}/jobs?per_page=30")['jobs']
+            prepare = next((job for job in attempt_jobs if job['name'] == 'Prepare verified packages'), None)
+            if prepare:
+                if prepare['conclusion'] == 'success':
+                    publish_one(config, token, run, prepare.get('run_attempt') or attempt)
+                    return
+                break
 
 
 if __name__ == '__main__':
