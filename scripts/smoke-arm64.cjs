@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict');
 const {spawn}=require('node:child_process');
 const {once}=require('node:events');
-const {mkdirSync,mkdtempSync,openSync,closeSync,readSync,writeFileSync,rmSync}=require('node:fs');
+const {mkdtempSync,openSync,closeSync,readSync,writeFileSync,rmSync}=require('node:fs');
 const {tmpdir}=require('node:os');
 const path=require('node:path');
 const {setTimeout:delay}=require('node:timers/promises');
@@ -38,14 +38,9 @@ if (windows) {
 }
 
 const profile=mkdtempSync(path.join(tmpdir(),'cyberpet-arm64-'));
-for (const name of ['Cyberpet','cyberpet']) {
-  const folder=path.join(profile,name);
-  mkdirSync(folder,{recursive:true});
-  writeFileSync(path.join(folder,'settings.json'),JSON.stringify({stats:'skipped',globalInput:true}));
-}
-const env={...process.env,[windows?'APPDATA':'XDG_CONFIG_HOME']:profile};
-const app=spawn(executable,['--remote-debugging-port=0','--enable-logging=stderr','--disable-gpu','--mute-audio'],
-  {env,stdio:['ignore','pipe','pipe']});
+writeFileSync(path.join(profile,'settings.json'),JSON.stringify({stats:'skipped',globalInput:true}));
+const app=spawn(executable,['--user-data-dir='+profile,'--remote-debugging-port=0','--enable-logging=stderr','--disable-gpu','--mute-audio'],
+  {stdio:['ignore','pipe','pipe']});
 let log='',address,launchError;
 app.on('error',error=>{launchError=error;});
 for (const stream of [app.stdout,app.stderr]) stream.on('data',chunk=>{
