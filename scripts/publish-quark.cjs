@@ -8,7 +8,8 @@ const {mkdir,mkdtemp,readFile,rename,rm,stat,writeFile}=require('node:fs/promise
 const {homedir,tmpdir}=require('node:os');
 const path=require('node:path');
 const {createInterface}=require('node:readline');
-const {version}=require('../package.json');
+const version=process.env.CYBERPET_RELEASE_VERSION||require('../package.json').version;
+assert.match(version,/^\d+\.\d+\.\d+$/);
 
 const cli=process.env.CYBERPET_QUARK_CLI||path.join(homedir(),'.codex','skills','quarkclouddrive','scripts','quark-drive.cjs');
 const groups={
@@ -176,7 +177,7 @@ async function publishQuark(dist,{requireAll=false,verifyDownload=false}={}) {
   }
 }
 
-module.exports={groups,publishQuark,sharePattern};
+module.exports={groups,publishQuark,sharePattern,version};
 
 if (require.main===module) {
   publishQuark(path.resolve(process.argv[2]||'dist')).catch(error=>{

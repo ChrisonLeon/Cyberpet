@@ -1,6 +1,11 @@
 name: Build Cyberpet
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      release_artifacts:
+        type: boolean
+        default: false
   push:
     tags: ['v*']
 permissions:
@@ -14,21 +19,29 @@ jobs:
           - os: macos-15
             platform: mac
             arch: arm64
+            release_files: dist/*.dmg
           - os: macos-15
             platform: mac
             arch: x64
+            release_files: dist/*.dmg
           - os: windows-2025
             platform: win
             arch: x64
+            release_files: dist/*.exe
           - os: windows-11-arm
             platform: win
             arch: arm64
+            release_files: dist/*.exe
           - os: ubuntu-24.04
             platform: linux
             arch: x64
+            release_files: |
+              dist/*.deb
+              dist/*.tar.gz
           - os: ubuntu-24.04-arm
             platform: linux
             arch: arm64
+            release_files: dist/*.deb
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -65,6 +78,7 @@ jobs:
           sudo apt-get install -y xvfb xauth dbus-x11 python3-xlib python3-gi gir1.2-atspi-2.0 "./${packages[0]}"
           XDG_SESSION_TYPE=x11 WAYLAND_DISPLAY= dbus-run-session -- xvfb-run -a node scripts/smoke-arm64.cjs /opt/Cyberpet/cyberpet
       - uses: actions/upload-artifact@v4
+        if: ${{ !inputs.release_artifacts }}
         with:
           name: Cyberpet-${{ matrix.platform }}-${{ matrix.arch }}
           path: |
@@ -74,6 +88,12 @@ jobs:
             dist/*.tar.gz
             dist/*.AppImage
             dist/*.deb
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: inputs.release_artifacts
+        with:
+          name: Cyberpet-${{ matrix.platform }}-${{ matrix.arch }}
+          path: ${{ matrix.release_files }}
           if-no-files-found: error
   android:
     runs-on: ubuntu-24.04

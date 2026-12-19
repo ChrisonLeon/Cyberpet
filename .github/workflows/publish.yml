@@ -1,0 +1,77 @@
+name: Publish Cyberpet
+on:
+  workflow_dispatch:
+    inputs:
+      verify_only:
+        description: Verify packages and the Mac hand-off without publishing
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  statuses: read
+concurrency:
+  group: cyberpet-publish
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && github.actor_id == '34191402'
+    uses: ./.github/workflows/build.yml
+    with:
+      release_artifacts: true
+  prepare:
+    name: Prepare verified packages
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm run check
+      - run: npm run dist:web
+      - name: Package web demo and release information
+        env:
+          VERIFY_ONLY: ${{ inputs.verify_only }}
+        run: |
+          mkdir release
+          node <<'JS'
+          const fs = require('node:fs');
+          const {version} = require('./package.json');
+          const android = fs.readFileSync('android/app/build.gradle', 'utf8');
+          const code = Number(/\bversionCode\s+(\d+)/.exec(android)?.[1]);
+          if (!/^\d+\.\d+\.\d+$/.test(version) || !code || !android.includes("versionName '"+version+"'")) process.exit(1);
+          fs.writeFileSync('release/request.json', JSON.stringify({
+            version, androidVersionCode: code, sha: process.env.GITHUB_SHA,
+            runId: Number(process.env.GITHUB_RUN_ID), attempt: Number(process.env.GITHUB_RUN_ATTEMPT),
+            verifyOnly: process.env.VERIFY_ONLY === 'true'
+          }));
+          JS
+          version=$(node -p 'require("./package.json").version')
+          (cd dist/web && zip -qr "../../release/Cyberpet-$version-web.zip" .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Cyberpet-release-request-${{ github.run_attempt }}
+          path: release/
+          if-no-files-found: error
+  publish:
+    name: Wait for Mac publisher
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - name: Report the result from the authorized Mac
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          context="cyberpet/publish-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          for ((minute=0; minute<96; minute++)); do
+            result=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/statuses?per_page=100" \
+              --jq ".[] | select(.context == \"$context\" and .creator.id == 34191402) | .state" | head -1) || result=""
+            case "$result" in
+              success) exit 0 ;;
+              failure|error) echo 'The Mac publisher reported a failure.'; exit 1 ;;
+            esac
+            sleep 30
+          done
+          echo 'The Mac publisher did not report a result. Check that the Mac is awake and signed in, then re-run all jobs.'
+          exit 1

@@ -5,9 +5,8 @@ const {execFileSync}=require('node:child_process');
 const {mkdir,mkdtemp,readFile,rm,writeFile}=require('node:fs/promises');
 const {tmpdir}=require('node:os');
 const path=require('node:path');
-const {version}=require('../package.json');
 const {formatDemo,webFiles}=require('./build-web.cjs');
-const {groups,publishQuark,sharePattern}=require('./publish-quark.cjs');
+const {groups,publishQuark,sharePattern,version}=require('./publish-quark.cjs');
 
 const project=path.resolve(__dirname,'..');
 const officialRepository='https://github.com/ChrisonLeon/CyberpetWeb.git';
@@ -53,6 +52,19 @@ function readDemo(archive) {
   return files;
 }
 
+async function checkReleaseRun() {
+  const {CYBERPET_RELEASE_RUN:runId,CYBERPET_RELEASE_ATTEMPT:attempt,CYBERPET_RELEASE_SHA:sha}=process.env;
+  if (!runId) return;
+  assert.match(runId,/^\d+$/);
+  const response=await fetch(`https://api.github.com/repos/ChrisonLeon/Cyberpet/actions/runs/${runId}`,{
+    signal:AbortSignal.timeout(15000),headers:{Accept:'application/vnd.github+json'}
+  });
+  assert.ok(response.ok,'Could not check the GitHub release run before updating the website');
+  const run=await response.json();
+  assert.ok(run.status==='in_progress'&&run.head_sha===sha&&run.run_attempt===Number(attempt),
+    'GitHub stopped this release before the website could be updated');
+}
+
 async function release(dist,repository=officialRepository) {
   execFileSync(process.execPath,[path.join(project,'scripts','check.cjs')],{cwd:project,stdio:'inherit'});
   const site=await mkdtemp(path.join(tmpdir(),'cyberpet-release-site-'));
@@ -77,6 +89,7 @@ async function release(dist,repository=officialRepository) {
       return;
     }
     git('commit','-m',`Publish Cyberpet ${version} downloads`);
+    await checkReleaseRun();
     git('push','origin','HEAD:refs/heads/main');
     console.log(`Published Cyberpet ${version} to the official website (${git('rev-parse','--short','HEAD')}).`);
   } finally {
