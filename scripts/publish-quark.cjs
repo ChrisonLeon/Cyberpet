@@ -1,0 +1,110 @@
+'use strict';
+
+const assert=require('node:assert/strict');
+const {spawn}=require('node:child_process');
+const {createHash}=require('node:crypto');
+const {createReadStream}=require('node:fs');
+const {readFile,rename,stat,writeFile}=require('node:fs/promises');
+const {homedir}=require('node:os');
+const path=require('node:path');
+const {createInterface}=require('node:readline');
+const {version}=require('../package.json');
+
+const cli=process.env.CYBERPET_QUARK_CLI||path.join(homedir(),'.codex','skills','quarkclouddrive','scripts','quark-drive.cjs');
+const dist=path.resolve(process.argv[2]||'dist');
+const stateFile=path.join(dist,`.quark-${version}.json`);
+const groups={
+  'windows-x64':[`Cyberpet-${version}-windows-x64.exe`],
+  'windows-arm64':[`Cyberpet-${version}-windows-arm64.exe`],
+  'mac-x64':[`Cyberpet-${version}-macos-x64.dmg`],
+  'mac-arm64':[`Cyberpet-${version}-macos-arm64.dmg`],
+  'linux-amd64':[`cyberpet_${version}_amd64.deb`,`Cyberpet-${version}-linux-x64.tar.gz`],
+  'linux-arm64':[`cyberpet_${version}_arm64.deb`],
+  android:[`Cyberpet-${version}-android-debug.apk`],
+  web:[`Cyberpet-${version}-web.zip`]
+};
+
+async function quark(args,onFile=async()=>{}) {
+  const proc=spawn(process.execPath,[cli,...args],{stdio:['ignore','pipe','inherit']});
+  const completed=new Promise(resolve=>{
+    proc.once('error',resolve);
+    proc.once('close',resolve);
+  });
+  let result;
+  const lines=createInterface({input:proc.stdout});
+  for await (const line of lines) {
+    if (!line.startsWith('{')) continue;
+    const item=JSON.parse(line);
+    if (item.type==='list'&&item.code===0) await onFile(item.data);
+    if (item.type==='result') result=item;
+  }
+  const exit=await completed;
+  if (result?.notice?.text) console.error(result.notice.text);
+  assert.ok(exit===0&&result?.code===0,result?.msg||`Quark command failed (${exit}): ${args[0]}`);
+  return result.data;
+}
+
+async function main() {
+  const checksums=await readFile(path.join(dist,'SHA256SUMS.txt'),'utf8');
+  const hashes=Object.fromEntries(checksums.trim().split(/\r?\n/).map(line=>{
+    const [,hash,filename]=/^([a-f0-9]{64})  ([\w.-]+)$/.exec(line)||[];
+    assert.ok(filename,'Invalid SHA256SUMS.txt entry');
+    return [filename,hash];
+  }));
+  const selected=Object.entries(groups).filter(([,files])=>files.some(name=>Object.hasOwn(hashes,name)));
+  assert.ok(selected.length,'No matching release packages in SHA256SUMS.txt');
+  const names=selected.flatMap(([,files])=>files);
+  const sizes={};
+  for (const name of names) {
+    const file=path.join(dist,name);
+    const hash=createHash('sha256');
+    for await (const chunk of createReadStream(file)) hash.update(chunk);
+    assert.equal(hash.digest('hex'),hashes[name],`${name} failed checksum verification`);
+    sizes[name]=(await stat(file)).size;
+  }
+
+  const releaseHash=createHash('sha256').update(checksums).digest('hex');
+  let state;
+  try { state=JSON.parse(await readFile(stateFile,'utf8')); }
+  catch (error) { if (error.code!=='ENOENT') throw error; }
+  const save=async()=>{
+    await writeFile(stateFile+'.tmp',JSON.stringify(state,null,2)+'\n',{mode:0o600});
+    await rename(stateFile+'.tmp',stateFile);
+  };
+  if (!state) {
+    const folder=await quark(['create-folder','--dir-path',`Cyberpet Releases/${version}-${releaseHash.slice(0,12)}`]);
+    assert.ok(folder.fid,'Quark did not return a release folder');
+    state={releaseHash,folder:folder.fid,files:{},links:{}};
+    await save();
+  }
+  assert.equal(state.releaseHash,releaseHash,'The release changed after uploading started');
+  const pending=names.filter(name=>!state.files[name]);
+  if (pending.length) {
+    await quark(['upload',...pending.map(name=>path.join(dist,name)),'--parent-fid',state.folder],async item=>{
+      assert.ok(pending.includes(item.fileName)&&item.fileId&&Number(item.fileSize)===sizes[item.fileName]);
+      state.files[item.fileName]=item.fileId;
+      await save();
+      console.error(`Uploaded ${item.fileName}`);
+    });
+  }
+
+  for (const [id,files] of selected) {
+    for (const name of files) assert.ok(state.files[name],`Missing Quark upload for ${name}`);
+    if (!state.links[id]) {
+      const share=await quark(['share',...files.map(name=>state.files[name]),'--title',`Cyberpet ${version} ${id}`,'--url-type','1','--expired-type','1']);
+      assert.match(share.share_url,/^https:\/\/pan\.quark\.cn\/s\/[a-zA-Z0-9]+\/?$/);
+      state.links[id]=share.share_url;
+      await save();
+    }
+    const detail=await quark(['share-detail','--url',state.links[id]]);
+    assert.deepEqual(detail.files.map(file=>file.filename).sort(),[...files].sort());
+    for (const {filename,size} of detail.files) assert.equal(Number(size),sizes[filename]);
+  }
+  await writeFile(path.join(dist,'quark-downloads.json'),JSON.stringify({version,links:state.links},null,2)+'\n');
+  console.log(`Verified ${selected.length} Quark links in ${path.join(dist,'quark-downloads.json')}`);
+}
+
+main().catch(error=>{
+  console.error(error.message);
+  process.exitCode=1;
+});
