@@ -81,7 +81,24 @@ gradle -p android :app:assembleDebug
 
 ## 一键发布到夸克和官网
 
-在发布机安装并授权[夸克网盘官方工具](https://www.quark.cn/documents/help/quark-drive-skill)，并配置 CyberpetWeb 仓库的 Git 推送权限。如果夸克工具安装在其他位置，可以通过 `CYBERPET_QUARK_CLI` 指定 `quark-drive.cjs` 的绝对路径。
+发布新版本时，先提交版本号和 Android 的版本号、版本编号，再在 GitHub 打开 [Publish Cyberpet](https://github.com/ChrisonLeon/Cyberpet/actions/workflows/publish.yml)，选择 `main` 并点击 **Run workflow**。勾选 `verify_only` 可走完打包、原生 ARM64 验收和 Mac 交接，同时核对 Android 签名，不上传产物或改动官网。
+
+GitHub 验收通过后，已授权的 Mac 会校验下载的 GitHub 产物、沿用原签名重新签署 APK，并运行下方发布命令。GitHub 的 **Wait for Mac publisher** 会显示最终结果。发布时让这台 Mac 保持联网、唤醒并登录。如果超时或失败，可以在 GitHub 选 **Re-run all jobs**。本机详细日志在 `~/Library/Application Support/Cyberpet Release/publisher.log`。
+
+### 配置发布机
+
+安装并授权[夸克网盘官方工具](https://www.quark.cn/documents/help/quark-drive-skill)，同一 macOS 账户需有产品仓库的发布状态写入权限和 CyberpetWeb 的 Git 推送权限。安装脚本还需要 JDK 17、Node.js、Android Build Tools 35、现有 Android 签名密钥以及一个已发布的同签名 APK。夸克授权和签名密钥都留在 Mac 上。
+
+```sh
+python3 scripts/install-release-agent.py \
+  --android-tools /path/to/sdk/build-tools/35.0.0 \
+  --keystore /path/to/existing.keystore \
+  --reference-apk /path/to/published.apk
+```
+
+### 使用已验收的本地产物发布
+
+如果夸克工具安装在其他位置，可以通过 `CYBERPET_QUARK_CLI` 指定 `quark-drive.cjs` 的绝对路径。
 
 打包和验收完成后，将同版本的 Windows x64 / ARM64、macOS Intel / Apple 芯片、Linux amd64（DEB 和 TAR.GZ）/ ARM64（DEB）、Android 调试 APK、网页 ZIP 以及对应的 `SHA256SUMS.txt` 放入 `dist/`。网页 ZIP 从 `npm run dist:web` 生成的 `dist/web` 根目录打包。
 

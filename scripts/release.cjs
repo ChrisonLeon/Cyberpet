@@ -13,11 +13,12 @@ const officialRepository='https://github.com/ChrisonLeon/CyberpetWeb.git';
 const versionMarker=/(<\w+\s+data-release-version>)(Cyberpet )?(\d+\.\d+\.\d+)(<\/\w+>)/g;
 const downloadPlatforms=Object.keys(groups).filter(id=>id!=='web');
 
-function updateHomepage(html,links) {
+function updateHomepage(html,links,{newRelease=false}={}) {
   const versions=[...html.matchAll(versionMarker)].map(match=>match[3]);
   assert.ok(versions.length===downloadPlatforms.length+1&&new Set(versions).size===1,'Inconsistent or missing website version markers');
   assert.ok(/^\d+\.\d+\.\d+$/.test(version),'The public website expects a stable version');
-  assert.ok(versions[0].localeCompare(version,'en',{numeric:true})<=0,`The website already shows a newer release: ${versions[0]}`);
+  const order=versions[0].localeCompare(version,'en',{numeric:true});
+  assert.ok(newRelease?order<0:order<=0,`The website already shows Cyberpet ${versions[0]}`);
   html=html.replace(versionMarker,(_,start,prefix,oldVersion,end)=>start+(prefix||'')+version+end);
 
   for (const id of downloadPlatforms) {
@@ -73,7 +74,7 @@ async function release(dist,repository=officialRepository) {
     git('clone','--quiet','--single-branch','--branch','main','--',repository,'.');
     const homepagePath=path.join(site,'index.html');
     const homepage=await readFile(homepagePath,'utf8');
-    updateHomepage(homepage);
+    updateHomepage(homepage,undefined,{newRelease:Boolean(process.env.CYBERPET_RELEASE_RUN)});
     const manifest=await publishQuark(dist,{requireAll:true,verifyDownload:true});
     const files=readDemo(path.join(dist,groups.web[0]));
     files.set('index.html',updateHomepage(homepage,manifest.links));
