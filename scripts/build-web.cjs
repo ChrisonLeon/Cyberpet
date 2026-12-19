@@ -1,5 +1,5 @@
 'use strict';
-const {cpSync,mkdirSync,readFileSync,rmSync,writeFileSync}=require('node:fs');
+const {cpSync,existsSync,mkdirSync,readFileSync,rmSync,writeFileSync}=require('node:fs');
 const path=require('node:path');
 
 const source=path.join(__dirname,'..','app');
@@ -11,12 +11,16 @@ const files=[
 ];
 mkdirSync(path.join(output,'assets'),{recursive:true});
 for (const file of files) cpSync(path.join(source,file),path.join(output,file));
-cpSync(website,output,{recursive:true});
-
-const demo=readFileSync(path.join(source,'index.html'),'utf8')
-  .replace('<title>Cyberpet</title>','<title>在线试玩 · Cyberpet</title>\n<link rel="stylesheet" href="demo-nav.css">')
-  .replace('<body>','<body>\n<a class="web-home" href="./">← 返回 Cyberpet 官网</a>');
-writeFileSync(path.join(output,'demo.html'),demo);
+const entry=path.join(source,'index.html');
+if (existsSync(website)) {
+  cpSync(website,output,{recursive:true});
+  const demo=readFileSync(entry,'utf8')
+    .replace('<title>Cyberpet</title>','<title>在线试玩 · Cyberpet</title>\n<link rel="stylesheet" href="demo-nav.css">')
+    .replace('<body>','<body>\n<a class="web-home" href="./">← 返回 Cyberpet 官网</a>');
+  writeFileSync(path.join(output,'demo.html'),demo);
+} else {
+  cpSync(entry,path.join(output,'index.html'));
+}
 
 // Remove the PHP deployment copies made by earlier web builds.
 for (const file of ['server/cyberpet-install.php','server/README.md']) {

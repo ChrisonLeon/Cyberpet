@@ -75,6 +75,6 @@ gradle -p android :app:assembleDebug
 
 ## 网页版
 
-运行 `npm run dist:web` 后，将 `dist/web` 中的内容上传到静态网站目录，支持部署在子目录。官网入口为 `index.html`，源码在 `website/`，包含下载、兼容性和安装说明。浏览器会在能确认平台和架构时突出显示对应安装包，访客也可以手动选择版本。
+运行 `npm run dist:web` 后，将 `dist/web` 中的内容上传到静态网站目录，支持部署在子目录。独立产品仓库的入口为 `index.html`，打开即可试玩。带有 `website/` 官网源码的工作区会同时构建官网与 `demo.html` 试玩页。生产官网部署自 [CyberpetWeb](https://github.com/ChrisonLeon/CyberpetWeb)。
 
-在线试玩入口为 `demo.html`，构建时从桌宠界面生成。网页的键鼠互动在当前浏览器页面内运行，设置保存在当前浏览器。安装统计接口单独部署在 PHP 主机，方法见 [安装统计服务](server/README.md)。
+网页的键鼠互动在当前浏览器页面内运行，设置保存在当前浏览器。安装统计接口单独部署在 PHP 主机，方法见 [安装统计服务](server/README.md)。
