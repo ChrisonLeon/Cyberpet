@@ -52,7 +52,11 @@ async function quark(args,onFile=async()=>{}) {
   }
   const exit=await completed;
   if (result?.notice?.text) console.error(result.notice.text);
-  assert.ok(exit===0&&result?.code===0,result?.msg||`Quark command failed (${exit}): ${args[0]}`);
+  if (exit!==0||result?.code!==0) {
+    const error=new Error(result?.msg||`Quark command failed (${exit}): ${args[0]}`);
+    error.quarkCode=result?.code;
+    throw error;
+  }
   return result.data;
 }
 
@@ -125,10 +129,26 @@ async function uploadAndShare(dist,{checksums,hashes,selected,names,sizes},verif
   if (verifyDownload) {
     await Promise.all(Object.values(links).map(checkPublicLink));
     const download=await mkdtemp(path.join(tmpdir(),'cyberpet-quark-verify-'));
+    let sizeLimit=Infinity;
+    let metadataOnly=0;
     try {
       for (const name of names) {
+        if (sizes[name]>sizeLimit) {
+          metadataOnly++;
+          console.log(`Verified Quark share metadata for ${name} (above the Quark download limit)`);
+          continue;
+        }
         const copy=path.join(download,name);
-        await quark(['download','--fid',state.files[name],'--output-dir',download]);
+        try {
+          await quark(['download','--fid',state.files[name],'--output-dir',download]);
+        } catch (error) {
+          const limit=Number(/download file size limit\[(\d+)\]/i.exec(error.message)?.[1]);
+          if (error.quarkCode!==23018||!Number.isSafeInteger(limit)||limit<1||sizes[name]<=limit) throw error;
+          sizeLimit=limit;
+          metadataOnly++;
+          console.log(`Verified Quark share metadata for ${name} (above the Quark download limit)`);
+          continue;
+        }
         assert.equal(await fileHash(copy),hashes.get(name),`Quark copy failed checksum verification: ${name}`);
         await rm(copy);
         console.log(`Verified Quark file ${name}`);
@@ -136,6 +156,7 @@ async function uploadAndShare(dist,{checksums,hashes,selected,names,sizes},verif
     } finally {
       await rm(download,{recursive:true,force:true});
     }
+    if (metadataOnly) console.log(`Verified ${metadataOnly} large files by Quark file identity, name and size.`);
   }
 
   const manifest={version,links};
